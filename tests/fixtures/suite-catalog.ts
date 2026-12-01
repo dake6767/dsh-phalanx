@@ -84,8 +84,19 @@ export function fixture(
   },
 ) {
   const members = [
-    { ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 },
-    { ...actor, username: 'member', spaceId: 'm', admin: false, disabled: false, email: '', createdAt: 0, updatedAt: 0, groupId: 'team' },
+    { ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 },
+    {
+      ...actor,
+      username: 'member',
+      spaceId: 'm',
+      admin: false,
+      disabled: false,
+      hasLocalPassword: true,
+      email: '',
+      createdAt: 0,
+      updatedAt: 0,
+      groupId: 'team',
+    },
   ]
   const groups = [
     { id: 'admins', name: 'Administrators', kind: 'admin' as const, isDefault: false, memberCount: 1 },

@@ -12,6 +12,7 @@ it('reconciles runtime name conflicts, disabled and deleted members without rewr
     admin: index === 0,
     groupId: index === 0 ? 'admin' : 'ordinary',
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

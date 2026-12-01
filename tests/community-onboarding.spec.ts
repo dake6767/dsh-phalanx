@@ -6,6 +6,7 @@ import type { CommunityAccountOnboardingStorePort } from '../src/ports/community
 
 const admin: CommunityAccountRecord = {
   username: 'admin',
+  hasLocalPassword: true,
   email: 'admin@example.test',
   admin: true,
   groupId: 'admin',
@@ -28,7 +29,7 @@ describe('community onboarding', () => {
       authenticate: async () => undefined,
       createFirstAdmin: async () => admin,
       create: async input => {
-        const record = { ...admin, username: input.username, email: input.email, admin: false }
+        const record = { ...admin, username: input.username, email: input.email ?? '', admin: false }
         records.set(input.username, record)
         return record
       },

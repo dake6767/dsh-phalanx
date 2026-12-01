@@ -1,3 +1,4 @@
+import type { UsageAttempt } from '../ports/usage-records.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { PluginUpstreamAccessError, PluginUpstreamTransportError, type PluginUpstream } from '../domain/plugin-upstream.js'
 import type { UsageResult } from '../domain/usage-record.js'
@@ -22,7 +23,7 @@ class PluginServiceHttpError extends Error {
 }
 
 export function createNativePluginServiceGateway(deps: {
-  readonly access: Pick<NativePluginServiceAccess, 'authenticate' | 'register'>
+  readonly access: Pick<NativePluginServiceAccess, 'authenticate' | 'admission'>
   readonly transport: PluginUpstreamTransportPort
   readonly connections: Pick<SessionRegistryPort, 'track' | 'untrack'>
   readonly usage?: Pick<UsagePolicy, 'begin'>
@@ -31,7 +32,7 @@ export function createNativePluginServiceGateway(deps: {
     const { controller, cleanup } = downstreamAbort(request, response)
     const deadline = AbortSignal.timeout(NATIVE_SERVICE_TIMEOUT_MS)
     const signal = AbortSignal.any([controller.signal, deadline])
-    let attempt: ReturnType<UsagePolicy['begin']> | undefined
+    let attempt: UsageAttempt | undefined
     let result: UsageResult = { outcome: 'failed', reason: 'transport' }
     let tracked = false
     try {
@@ -47,24 +48,26 @@ export function createNativePluginServiceGateway(deps: {
       const contentType = editing ? (request.headers['content-type'] ?? '') : 'application/json'
       const bytes = editing ? await readCommunityBytes(request, 'multipart/form-data', NATIVE_SERVICE_BODY_LIMIT, signal) : undefined
       const body = bytes ? await readImageEdit(bytes, contentType) : await readCommunityJson(request, NATIVE_SERVICE_BODY_LIMIT, signal)
-      const grant = await deps.access.register(scope, token, signal, (current, onAbort) => {
-        const expected = current.protocol === 'openai-chat' ? 'chat/completions' : 'images/generations'
-        if (operation !== expected && !(editing && current.multipartEdits)) throw new PluginUpstreamAccessError(404, 'Plugin service operation was not found')
-        if (!(body instanceof FormData ? imageEditMatches(body, current.model) : requestMatches(body, current.model, current.protocol)))
-          throw new PluginServiceHttpError(400, 'Request does not match the configured plugin service')
-        attempt = deps.usage?.begin(
-          { username: current.username, groupId: current.groupId },
-          { kind: 'plugin-upstream', id: scope.packageName, operation: scope.slot },
-        )
-        if (attempt && !attempt.allowed) throw new PluginUpstreamAccessError(403, 'This use is not allowed')
+      const admission = await deps.access.admission(scope, token, signal)
+      const { grant } = admission
+      const expected = grant.protocol === 'openai-chat' ? 'chat/completions' : 'images/generations'
+      if (operation !== expected && !(editing && grant.multipartEdits)) throw new PluginUpstreamAccessError(404, 'Plugin service operation was not found')
+      if (!(body instanceof FormData ? imageEditMatches(body, grant.model) : requestMatches(body, grant.model, grant.protocol)))
+        throw new PluginServiceHttpError(400, 'Request does not match the configured plugin service')
+      const started = deps.usage?.begin(
+        { username: grant.username, groupId: grant.groupId },
+        { kind: 'plugin-upstream', id: scope.packageName, operation: scope.slot },
+      )
+      attempt = started instanceof Promise ? await started : started
+      if (attempt && !attempt.allowed) throw new PluginUpstreamAccessError(403, 'This use is not allowed')
+      await admission.register(onAbort => {
         if (request.socket.destroyed) throw Error('Plugin connection closed')
         onAbort(() => {
           deps.connections.untrack(response)
           tracked = false
         })
-        deps.connections.track(current.username, response)
+        deps.connections.track(grant.username, response)
         tracked = true
-        return current
       })
       signal.throwIfAborted()
       const outgoing = body instanceof FormData ? new Response(body) : undefined
@@ -117,8 +120,17 @@ export function createNativePluginServiceGateway(deps: {
           : 'Plugin service is unavailable'
       result = {
         outcome: error instanceof PluginUpstreamAccessError && (status === 401 || status === 403) ? 'denied' : 'failed',
-        httpStatus: status,
-        reason: status === 401 || status === 403 ? 'access' : 'transport',
+        ...(!response.destroyed ? { httpStatus: status } : {}),
+        reason:
+          attempt?.allowed === false
+            ? 'policy'
+            : deadline.aborted || (error instanceof PluginUpstreamTransportError && error.status === 504)
+              ? 'timeout'
+              : controller.signal.aborted
+                ? 'cancelled'
+                : status === 401 || status === 403
+                  ? 'access'
+                  : 'transport',
       }
       if (!response.destroyed && !response.headersSent) {
         if (!request.complete) response.setHeader('connection', 'close')

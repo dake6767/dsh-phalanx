@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs'
+import { communitySchemas } from './community-schemas.js'
+import type { PlatformSchema } from './platform-schema-registry.js'
 import { join } from 'node:path'
 import { downloadSourceSelection, type DownloadSourceSelection } from '../domain/download-source.js'
 import { PlatformDatabaseError } from '../domain/platform-database.js'
@@ -65,11 +67,11 @@ export async function pluginBudgetRows(configFile: string, dataRoot: string): Pr
 }
 
 /** The installed registry and its recorded versions, without initializing platform state. */
-export async function registeredSchemaVersions(configFile: string, dataRoot: string) {
+export async function registeredSchemaVersions(configFile: string, dataRoot: string, additional?: readonly PlatformSchema[]) {
   if (!existsSync(configFile)) throw new PlatformDatabaseError('unavailable', 'Platform database is unavailable; select its connection settings first')
   const pool = platformDatabasePool(FilePlatformDatabaseConfig.open(configFile, dataRoot).connection)
   try {
-    return await readRegisteredSchemaVersions(pool)
+    return await readRegisteredSchemaVersions(pool, communitySchemas(additional))
   } catch {
     throw new PlatformDatabaseError('unavailable', 'Platform database is unavailable; check the database service and connection settings')
   } finally {

@@ -1,3 +1,4 @@
+import type { UsageAttempt } from '../ports/usage-records.js'
 import type { UsageMember } from '../domain/usage-record.js'
 import type { UsagePolicy } from '../use-cases/usage-policy.js'
 import { modelUsageObserver } from '../dsh/model-usage.js'
@@ -42,7 +43,7 @@ export function createCommunityModelGateway(deps: {
     }
     const { controller, cleanup } = downstreamAbort(request, response)
     let member: UsageMember | undefined,
-      attempt: ReturnType<UsagePolicy['begin']> | undefined,
+      attempt: UsageAttempt | undefined,
       observer: ReturnType<typeof modelUsageObserver> | undefined,
       completed = false,
       denied = false
@@ -74,7 +75,10 @@ export function createCommunityModelGateway(deps: {
         failure(response, 403, 'Default model route is unavailable')
         return
       }
-      if (member) attempt = deps.usage?.begin(member, { kind: 'model', id: (body as Record<string, unknown>).model as string, operation: 'messages' })
+      if (member) {
+        const started = deps.usage?.begin(member, { kind: 'model', id: (body as Record<string, unknown>).model as string, operation: 'messages' })
+        attempt = started instanceof Promise ? await started : started
+      }
       if (accessError) throw accessError
       await admission!.current()
       if (response.destroyed || controller.signal.aborted) return
@@ -118,7 +122,7 @@ export function createCommunityModelGateway(deps: {
       }
       observer = modelUsageObserver(protocol, upstream.headers.get('content-type') ?? 'application/json')
       response.writeHead(upstream.status, { 'cache-control': 'no-store', 'content-type': upstream.headers.get('content-type') ?? 'application/json' })
-      completed = await pipeUpstreamBody(response, upstream.body, controller, undefined, observer.observe)
+      completed = (await pipeUpstreamBody(response, upstream.body, controller, undefined, observer.observe)) === 'complete'
     } catch (error) {
       denied = error instanceof CommunityModelAccessError
       if (response.destroyed) return
@@ -134,7 +138,12 @@ export function createCommunityModelGateway(deps: {
       cleanup()
       deps.connections.untrack(request.socket)
       try {
-        await attempt?.finish({ outcome: denied ? 'denied' : completed ? 'succeeded' : 'failed', ...(observer?.finish() ?? {}) })
+        await attempt?.finish({
+          outcome: denied ? 'denied' : completed ? 'succeeded' : 'failed',
+          ...(response.headersSent ? { httpStatus: response.statusCode } : {}),
+          ...(denied ? { reason: attempt.allowed ? 'access' : 'policy' } : completed ? {} : { reason: controller.signal.aborted ? 'cancelled' : 'transport' }),
+          ...(observer?.finish() ?? { tokens: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null }, usageUnknown: true }),
+        })
       } catch {
         console.warn('Usage record could not be saved')
       }

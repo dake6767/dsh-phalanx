@@ -191,14 +191,17 @@ describe('community account lifecycle through real DSH', () => {
     await admin.getByLabel('Email').fill('replacement@example.test')
     await admin.getByLabel('Temporary password').fill('password')
     await admin.getByRole('button', { name: 'Create account', exact: true }).click()
-    await admin.getByRole('status').filter({ hasText: 'Account member created.' }).waitFor()
+    await admin.getByRole('alert').filter({ hasText: 'Username is already in use' }).waitFor()
+    await admin.getByLabel('Username').fill('successor')
+    await admin.getByRole('button', { name: 'Create account', exact: true }).click()
+    await admin.getByRole('status').filter({ hasText: 'Account successor created.' }).waitFor()
     const afterCreate = (await (await restarted.request.get(`${origin}/admin/api/accounts`)).json()) as { items: { username: string; spaceId: string }[] }
-    const newSpaceId = afterCreate.items.find(account => account.username === 'member')!.spaceId
+    const newSpaceId = afterCreate.items.find(account => account.username === 'successor')!.spaceId
     expect(newSpaceId).not.toBe(oldSpaceId)
     const recreatedContext = await newValidationContext(browser)
     const recreated = await recreatedContext.newPage()
-    await signIn(recreated, origin, 'member', 'password')
-    await selectCommunityWorkspace(recreatedContext, recreated, origin, await defaultWorkspacePath(root, 'member'))
+    await signIn(recreated, origin, 'successor', 'password')
+    await selectCommunityWorkspace(recreatedContext, recreated, origin, await defaultWorkspacePath(root, 'successor'))
     await terminal(recreated, "test ! -e account-retained.txt && printf 'NEW_%s' SPACE", 'NEW_SPACE')
   })
 })

@@ -80,7 +80,7 @@ export function clearedSignedInAccountsCookie(origin: URL): string {
 export function upsertSignedInAccount(
   sessions: PlatformSessionCodec,
   cookieHeader: string | undefined,
-  account: CommunityAccountRecord,
+  account: Pick<CommunityAccountRecord, 'username' | 'spaceId'>,
   token: string,
   preserved?: SignedInAccountEntry,
 ): readonly SignedInAccountEntry[] | 'full' {

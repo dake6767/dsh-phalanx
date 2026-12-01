@@ -16,6 +16,7 @@ it('publishes reviewed skills, applies member choices and clears selections on u
     admin: actor === admin,
     groupId: actor === admin ? 'admins' : 'ordinary',
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

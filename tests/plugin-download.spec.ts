@@ -18,6 +18,7 @@ it('serves only the checked bytes to the same authenticated member before expiry
     sessionEpoch: 0,
     admin: false,
     disabled,
+    hasLocalPassword: true,
     email: '',
     groupId: 'group',
     createdAt: 0,

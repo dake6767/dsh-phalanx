@@ -33,21 +33,31 @@ export class PlatformExecution {
     private readonly control?: ExecutionControl,
     private readonly usage?: Pick<UsagePolicy, 'begin'>,
   ) {}
-  async execute(request: ExecutionRequest, emit: (event: ExecutionEvent) => Promise<void>, signal: AbortSignal, member?: UsageMember): Promise<number> {
-    const attempt = this.usage?.begin(member ?? { username: request.username, groupId: null }, {
+  async execute(
+    request: ExecutionRequest,
+    emit: (event: ExecutionEvent) => Promise<void>,
+    signal: AbortSignal,
+    member?: UsageMember,
+    register?: () => Promise<void>,
+  ): Promise<number> {
+    const started = this.usage?.begin(member ?? { username: request.username, groupId: null }, {
       kind: 'execution',
       id: request.owner,
       operation: request.command,
       ...(request.argv[0] === undefined ? {} : { firstArgument: request.argv[0] }),
     })
+    const attempt = started instanceof Promise ? await started : started
     let exitCode: number | undefined, reason: UsageResult['reason']
     try {
+      signal.throwIfAborted()
       if (attempt && !attempt.allowed) {
         reason = 'policy'
         exitCode = EXECUTION_UNAVAILABLE_EXIT
         await emit({ stream: 'stdout', data: new TextEncoder().encode(EXECUTION_USAGE_NOTICE) })
         return exitCode
       }
+      if (register) await register()
+      signal.throwIfAborted()
       const run = async (active: AbortSignal) => {
         const result = await this.perform(request, emit, active)
         reason = result.reason
@@ -56,6 +66,7 @@ export class PlatformExecution {
       exitCode = await (this.control ? this.control.run(request, signal, run) : run(signal))
       return exitCode
     } catch (error) {
+      if (!signal.aborted) exitCode = EXECUTION_UNAVAILABLE_EXIT
       reason = signal.aborted
         ? signal.reason instanceof ExecutionFailure
           ? signal.reason.code
@@ -78,12 +89,13 @@ export class PlatformExecution {
     }
   }
   async recordRefusal(member: UsageMember, request: Pick<ExecutionRequest, 'owner' | 'command' | 'argv'>): Promise<void> {
-    const attempt = this.usage?.begin(member, {
+    const started = this.usage?.begin(member, {
       kind: 'execution',
       id: request.owner,
       operation: request.command,
       ...(request.argv[0] === undefined ? {} : { firstArgument: request.argv[0] }),
     })
+    const attempt = started instanceof Promise ? await started : started
     try {
       await attempt?.finish({ outcome: 'denied', reason: 'unauthorized', exitCode: EXECUTION_UNAVAILABLE_EXIT })
     } catch {

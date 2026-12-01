@@ -337,3 +337,5 @@ html:has(.admin-shell) .provider-options .provider-choice.button[aria-pressed="t
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.admin-extension-view { display: block; width: 100%; min-height: 70vh; border: 0; background: var(--surface); }

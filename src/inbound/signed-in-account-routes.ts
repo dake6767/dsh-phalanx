@@ -4,7 +4,7 @@ import { platformText } from '../domain/platform-copy.js'
 import { requestLanguage } from './platform-language.js'
 import { sendHtml } from './http-response.js'
 import type { SignedInAccountView } from '../domain/admin-contract.js'
-import type { CommunityAccountRecord } from '../domain/community-account.js'
+import type { CommunityAccountState } from '../domain/community-account.js'
 import type { CommunityAccountReaderPort } from '../ports/community-accounts.js'
 import type { CommunityEntry } from '../use-cases/community-entry.js'
 import { communitySpacePath } from '../domain/community-space.js'
@@ -67,7 +67,7 @@ export function createSignedInAccountRoutes(deps: {
     /** Display facts for the server-rendered login page. */
     loginChoices: views,
     /** Cookie for a successful login, or the cap marker when the browser already remembers ten accounts. */
-    forLogin(request: IncomingMessage, account: CommunityAccountRecord, token: string, preserved?: SignedInAccountEntry): string | 'full' {
+    forLogin(request: IncomingMessage, account: CommunityAccountState, token: string, preserved?: SignedInAccountEntry): string | 'full' {
       const updated = upsertSignedInAccount(deps.sessions, request.headers.cookie, account, token, preserved)
       return updated === 'full' ? 'full' : serializeSignedInAccountsCookie(deps.sessions, updated, deps.origin())
     },

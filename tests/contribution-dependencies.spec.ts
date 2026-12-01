@@ -10,7 +10,7 @@ import type { CommunityRuntimeDependencyView } from '../src/domain/admin-contrac
 
 it('matches required commands for administrator adoption, prepares missing choices and retains references on updates', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 },
-    account = { ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }
+    account = { ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const accounts = { get: async () => account, list: async () => [account], listGroups: async () => [] }
   let rows: LibrarySkill[] = [],
     serial = 0,

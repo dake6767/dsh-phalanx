@@ -15,6 +15,7 @@ it('admits expert skills and pack notes without global distribution, retaining i
     username,
     spaceId: username,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     admin: username === 'admin',
     groupId: username === 'admin' ? 'admins' : 'members',
@@ -132,6 +133,7 @@ it('unions published summons by member space with grants, clears unpublished sum
     username,
     spaceId: username + '-space',
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     admin: username === 'admin',
     groupId: username === 'admin' ? 'admins' : 'members',
@@ -256,6 +258,7 @@ it('selects enabled shared models and resolves a current owned expert for a new 
     username,
     spaceId: username,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     admin: username === 'admin',
     groupId: username === 'admin' ? 'admins' : 'members',
@@ -344,6 +347,7 @@ it('reports missing references, permits repairs and deletes an expert with its c
     username,
     spaceId: username,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     admin: username === 'admin',
     groupId: username === 'admin' ? 'admins' : 'members',
@@ -457,7 +461,7 @@ it.each(['recover', 'grant'])('preserves concurrent expert changes while %s wait
       release = resolve
     })
   const actor = { username: 'admin', spaceId: 'admin', sessionEpoch: 0 }
-  const account = { ...actor, admin: true, email: '', groupId: 'admins', disabled: false, createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: true, hasLocalPassword: true, email: '', groupId: 'admins', disabled: false, createdAt: 0, updatedAt: 0 }
   const experts = new Experts(
     {
       get: async () => account,
@@ -501,7 +505,7 @@ it.each(['recover', 'grant'])('preserves concurrent expert changes while %s wait
 
 it('refuses a stale expert save after asynchronous skill validation while preserving the other committed edit', async () => {
   const actor = { username: 'admin', spaceId: 'admin', sessionEpoch: 0 }
-  const admin = { ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
+  const admin = { ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
   let state: ExpertState = { revision: 0, experts: [], grants: {}, selections: {} },
     sequence = 0,
     pause = true
@@ -550,7 +554,18 @@ it('refuses a stale expert save after asynchronous skill validation while preser
 })
 
 it('attributes inspection and failures to the exact current expert preset revision', async () => {
-  const admin = { username: 'admin', spaceId: 'admin', sessionEpoch: 0, admin: true, groupId: 'admins', disabled: false, email: '', createdAt: 0, updatedAt: 0 }
+  const admin = {
+    username: 'admin',
+    spaceId: 'admin',
+    sessionEpoch: 0,
+    admin: true,
+    groupId: 'admins',
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const member = { ...admin, username: 'member', spaceId: 'member', admin: false, groupId: 'members' }
   let state: ExpertState = {
     revision: 1,

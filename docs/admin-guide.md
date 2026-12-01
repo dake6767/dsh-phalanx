@@ -53,6 +53,8 @@ Disabling an account stops its instance and keeps the resident setting; enabling
 
 In Account management, the member row's **More actions** menu starts with **Switch to this member’s DSH**. It fixes the target username and requires that account's password. Errors leave the administrator signed in; Cancel returns to account management. Success opens the target DSH, including administrator targets, and preserves the original administrator in the browser's remembered accounts. A full ten-account list refuses the switch without displacing an account.
 
+Accounts without a local password are marked in the list and details. Use **Set local password** to set their first password and revoke existing sessions. The password-based DSH switch becomes available after that.
+
 The same menu offers **Start instance** for a stopped member or **Restart instance** for a running member, immediately above environment reset. Restart requires confirmation that tasks will be interrupted and retains configuration, plugins and persistent files. Disabled accounts and instances with an operation in progress cannot be started or restarted. Refresh the page if another operator changes the state.
 
 ## Groups and plugins

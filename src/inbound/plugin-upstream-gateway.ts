@@ -1,3 +1,5 @@
+import type { UsageMember } from '../domain/usage-record.js'
+import type { UsageAttempt } from '../ports/usage-records.js'
 import type { UsagePolicy } from '../use-cases/usage-policy.js'
 import type { UsageResult } from '../domain/usage-record.js'
 import { BusinessRuleError } from '../domain/business-error.js'
@@ -18,7 +20,7 @@ export function createPluginUpstreamGateway(deps: {
 }) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const { controller, cleanup } = downstreamAbort(request, response)
-    let attempt: ReturnType<UsagePolicy['begin']> | undefined
+    let attempt: UsageAttempt | undefined
     let result: UsageResult = { outcome: 'failed', reason: 'transport' }
     try {
       // Parse the raw request target: URL normalization would change dot segments and escaped paths.
@@ -40,13 +42,23 @@ export function createPluginUpstreamGateway(deps: {
         const key = request.rawHeaders[index]!.toLowerCase()
         ;(headers[key] ??= []).push(request.rawHeaders[index + 1]!)
       }
-      const admitted = await deps.access.authorize(packageName, name, headers, member => {
-        attempt = deps.usage?.begin(member, { kind: 'plugin-upstream', id: packageName, operation: name })
-        if (attempt && !attempt.allowed) throw new BusinessRuleError('forbidden', 'This use is not allowed.', 'usage-not-allowed')
-      })
+      let member: UsageMember | undefined, accessError: unknown, admitted: Awaited<ReturnType<PluginUpstreamAccess['authorize']>> | undefined
+      try {
+        admitted = await deps.access.authorize(packageName, name, headers, current => {
+          member = current
+        })
+      } catch (error) {
+        if (!member) throw error
+        accessError = error
+      }
+      const started = member && deps.usage?.begin(member, { kind: 'plugin-upstream', id: packageName, operation: name })
+      attempt = started instanceof Promise ? await started : started
+      if (attempt && !attempt.allowed) throw new BusinessRuleError('forbidden', 'This use is not allowed.', 'usage-not-allowed')
+      if (!admitted) throw accessError
       const grant = await deps.access.register(packageName, name, headers, (current, onAbort) => {
         const username = current.username
-        if (username !== admitted.username) throw new PluginUpstreamAccessError(403, 'Plugin access changed during admission')
+        if (username !== admitted.username || current.groupId !== admitted.groupId)
+          throw new PluginUpstreamAccessError(403, 'Plugin access changed during admission')
         controller.signal.throwIfAborted()
         if (request.socket.destroyed) throw new Error('Plugin connection closed')
         onAbort(() => {
@@ -74,22 +86,24 @@ export function createPluginUpstreamGateway(deps: {
         return
       }
       response.writeHead(upstream.status, Object.fromEntries(upstream.headers))
-      const complete = await pipeUpstreamBody(response, upstream.body, controller, PLUGIN_TIMEOUT_MS)
+      const end = await pipeUpstreamBody(response, upstream.body, controller, PLUGIN_TIMEOUT_MS)
       result = {
-        outcome: complete && upstream.status < 400 ? 'succeeded' : 'failed',
-        httpStatus: upstream.status,
-        ...(!complete ? { reason: 'cancelled' as const } : {}),
+        outcome: end === 'complete' && upstream.status < 400 ? 'succeeded' : 'failed',
+        ...(end !== 'complete' ? { reason: end } : upstream.status >= 400 ? { reason: 'transport' as const } : {}),
       }
     } catch (error) {
       result =
         error instanceof PluginUpstreamAccessError
-          ? { outcome: 'denied', reason: 'access', httpStatus: error.status }
+          ? { outcome: 'denied', reason: 'access' }
           : error instanceof BusinessRuleError
-            ? { outcome: 'denied', reason: 'policy', httpStatus: 403 }
+            ? { outcome: 'denied', reason: 'policy' }
             : {
                 outcome: 'failed',
-                reason: controller.signal.aborted ? 'cancelled' : 'transport',
-                httpStatus: error instanceof PluginUpstreamTransportError ? error.status : 502,
+                reason: controller.signal.aborted
+                  ? 'cancelled'
+                  : error instanceof PluginUpstreamTransportError && error.status === 504
+                    ? 'timeout'
+                    : 'transport',
               }
       controller.abort()
       if (response.destroyed) return
@@ -104,7 +118,7 @@ export function createPluginUpstreamGateway(deps: {
       cleanup()
       deps.connections.untrack(request.socket)
       try {
-        await attempt?.finish(result)
+        await attempt?.finish(response.headersSent ? { ...result, httpStatus: response.statusCode } : result)
       } catch {
         console.warn('Usage record could not be saved')
       }

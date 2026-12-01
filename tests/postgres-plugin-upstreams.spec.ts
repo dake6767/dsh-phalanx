@@ -18,7 +18,9 @@ it('keeps saved diagnostic paths and arbitrary JSON body values encrypted and wr
   const database = await openTestDatabase(root),
     store = new PostgresPluginUpstreams(database)
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 }
-  const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+  }
   const library = { list: async () => [{ packageName: 'plugin' } as LibraryPlugin] }
   const request = {
     method: 'POST',
@@ -452,7 +454,9 @@ it('clears an upstream credential explicitly while retaining its referenced iden
   try {
     await seedPluginParents(database)
     await store.initialize()
-    const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) }
+    const accounts = {
+      get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+    }
     const service = new PluginUpstreamAdministration(accounts, { list: async () => [{ packageName: 'plugin' } as LibraryPlugin] }, store, {
       references: () => ['main.endpoint'],
     })

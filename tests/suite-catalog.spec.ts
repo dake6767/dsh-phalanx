@@ -52,7 +52,7 @@ function fixture(architecture: 'amd64' | 'arm64' = 'amd64', gallery?: GalleryStu
   let calls = 0,
     failure = false
   const collected: string[][] = []
-  const admin = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  const admin = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const accounts = { get: async () => admin, list: async () => [admin], listGroups: async () => [] }
   const dependencies = new RuntimeDependencies(
     accounts,

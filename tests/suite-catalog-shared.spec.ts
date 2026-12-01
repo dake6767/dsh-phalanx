@@ -71,7 +71,7 @@ function fixture(
     readonly architecture?: 'amd64' | 'arm64'
   } = {},
 ) {
-  const members = [{ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }]
+  const members = [{ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }]
   const accounts = {
     get: async (name: string) => members.find(row => row.username === name),
     list: async () => members,

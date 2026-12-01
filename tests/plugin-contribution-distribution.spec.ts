@@ -18,6 +18,7 @@ it('checks group impact before adoption and replays publication and grants once 
     sessionEpoch: 0,
     admin: true,
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     groupId: 'admin',
     createdAt: 0,
@@ -130,6 +131,7 @@ it('preserves later revoke and unpublish if final orchestration receipt fails af
       sessionEpoch: 0,
       admin: true,
       disabled: false,
+      hasLocalPassword: true,
       email: '',
       groupId: 'admins',
       createdAt: 0,
@@ -219,7 +221,18 @@ it('preserves later revoke and unpublish if final orchestration receipt fails af
 })
 
 it('finishes with a durable sharing warning if credentials appear after confirmation, and does not publish on replay', async () => {
-  const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0, admin: true, disabled: false, email: '', groupId: 'admin', createdAt: 0, updatedAt: 0 }
+  const actor = {
+    username: 'admin',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    admin: true,
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    groupId: 'admin',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const accounts = { get: async () => actor, list: async () => [actor] }
   const prepared = {
     packageName: 'plugin',

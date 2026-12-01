@@ -221,6 +221,7 @@ export const PLATFORM_MIGRATIONS: readonly { readonly version: number; readonly 
     );`,
   },
   { version: 27, name: 'member browser dependencies', sql: memberBrowserSchema },
+  { version: 28, name: 'optional local account password', sql: 'ALTER TABLE dsh_phalanx.accounts ALTER COLUMN password_hash DROP NOT NULL;' },
 ]
 
 /** The newest version this code can prepare, always the last migration. */

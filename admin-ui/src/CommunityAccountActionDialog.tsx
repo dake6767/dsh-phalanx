@@ -34,7 +34,7 @@ export default function CommunityAccountActionDialog({
   const { account, request } = selection
   const title =
     request.action === 'reset-password'
-      ? t('Reset password')
+      ? t(account.hasLocalPassword ? 'Reset password' : 'Set local password')
       : request.action === 'delete'
         ? t('Delete account')
         : request.action === 'set-disabled'
@@ -46,9 +46,7 @@ export default function CommunityAccountActionDialog({
             : t('Remove administrator role')
   const explanation =
     request.action === 'delete'
-      ? t(
-          'Access will end and the user instance will stop. User-space files will be preserved. A new account with this username will receive a separate user space.',
-        )
+      ? t('Access will end and the user instance will stop. User-space files will be preserved. This username will remain reserved.')
       : request.action === 'reset-password'
         ? t('All existing logins will be signed out. The running user instance will be retained.')
         : request.action === 'set-disabled'

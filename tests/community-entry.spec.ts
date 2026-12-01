@@ -5,6 +5,7 @@ import { CommunityRuntimeUnavailableError, type CommunityRuntimePort } from '../
 
 const account: CommunityAccountRecord = {
   username: 'member',
+  hasLocalPassword: true,
   email: 'member@example.test',
   admin: false,
   groupId: 'default',

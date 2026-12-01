@@ -779,7 +779,7 @@ export async function runInstalledUpgrade({
     await removeUpgradeSession(browserSession)
     await progress.finish()
     passed = true
-    return { memberStorageKey }
+    return { memberStorageKey, memberEntry, groupId }
   } catch (error) {
     throw (scenarioFailure = new Error(redact(error instanceof Error ? (error.stack ?? String(error)) : String(error))))
   } finally {

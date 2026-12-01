@@ -5,7 +5,18 @@ import { PluginMarket } from '../src/use-cases/plugin-market.js'
 import type { LibraryPlugin, PreparedPlugin } from '../src/domain/plugin-library.js'
 
 it('records shared-credential selections without native installation, projects restart state and protects native and granted plugins', async () => {
-  const admin = { username: 'admin', spaceId: 'a', sessionEpoch: 0, admin: true, groupId: 'admins', email: '', disabled: false, createdAt: 0, updatedAt: 0 }
+  const admin = {
+    username: 'admin',
+    spaceId: 'a',
+    sessionEpoch: 0,
+    admin: true,
+    groupId: 'admins',
+    hasLocalPassword: true,
+    email: '',
+    disabled: false,
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const member = { ...admin, username: 'member', spaceId: 'm', admin: false, groupId: 'members' }
   const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64')
   const plugin = {
@@ -175,7 +186,18 @@ it('uses actual native inventory for market actions without treating delivery hi
   const { MemberNativePlugins } = await import('../src/use-cases/member-native-plugins.js')
   const { MemberNativePluginJobs } = await import('../src/use-cases/member-native-plugin-jobs.js')
   const { NativePluginDownloads } = await import('../src/use-cases/native-plugin-downloads.js')
-  const account = { username: 'member', spaceId: 'space', sessionEpoch: 0, admin: false, disabled: false, email: '', groupId: 'g', createdAt: 0, updatedAt: 0 }
+  const account = {
+    username: 'member',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    admin: false,
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    groupId: 'g',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const accounts = { get: async () => account, list: async () => [account] }
   const plugin = {
     packageName: 'native',
@@ -453,6 +475,7 @@ it('retains both plugins when two shared-credential selections arrive together',
     admin: false,
     disabled: false,
     groupId: 'members',
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

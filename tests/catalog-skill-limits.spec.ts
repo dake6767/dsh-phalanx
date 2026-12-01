@@ -22,7 +22,9 @@ it.concurrent(
     const commit = await f.commit({ 'SKILL.md': validSkill, 'templates/large.txt': content })
     const artifacts = new FileSkillArtifacts(join(f.root, 'artifacts'), [], new GitSkillRepository(join(f.root, 'imports'), f))
     const actor = { username: 'admin', spaceId: 'admin', sessionEpoch: 0 }
-    const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) }
+    const accounts = {
+      get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+    }
     const rows = new Map<string, LibrarySkill>()
     const library = new SkillLibrary(
       accounts,
@@ -111,7 +113,9 @@ it.concurrent(
         ),
       ).rejects.toMatchObject({ code: 'skill-archive-invalid' })
       const member = { username: 'member', spaceId: 'member', sessionEpoch: 0 }
-      const accounts = { get: async () => ({ ...member, admin: false, disabled: false, groupId: 'members', email: '', createdAt: 0, updatedAt: 0 }) }
+      const accounts = {
+        get: async () => ({ ...member, admin: false, disabled: false, groupId: 'members', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+      }
       const contributions = new MemberContributions(
         accounts,
         memoryContributions(),

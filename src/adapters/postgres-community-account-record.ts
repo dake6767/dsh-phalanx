@@ -3,7 +3,7 @@ import type { CommunityAccountRecord } from '../domain/community-account.js'
 export interface AccountRow extends Record<string, unknown> {
   username: string
   email: string | null
-  password_hash: string
+  password_hash: string | null
   admin: boolean
   disabled: boolean
   session_epoch: string
@@ -17,6 +17,7 @@ export interface AccountRow extends Record<string, unknown> {
 export function publicRecord(row: AccountRow): CommunityAccountRecord {
   return {
     username: row.username,
+    hasLocalPassword: row.password_hash !== null,
     email: row.email ?? '',
     admin: row.admin,
     disabled: row.disabled,

@@ -66,7 +66,7 @@ sudo /opt/dsh-phalanx/current/start master-key-rotate
 sudo /opt/dsh-phalanx/current/start maintenance-status
 ```
 
-Run one operation at a time during a maintenance window. Switching copies and verifies platform facts before selecting the target; source data is retained. Rotation rewraps data keys. Both operations interrupt member tasks and have independent maintenance receipts. Inspect the result, use `maintenance-recover` for a recoverable interrupted operation, and follow its recovery instructions instead of manually editing connection files or deleting the maintenance marker. Preserve the source database and recovery files until the new deployment has been verified.
+Run one operation at a time during a maintenance window. Switching copies and verifies platform facts before selecting the target; source data is retained. For a distribution with additional registered schemas, the database switch preflight stops before maintenance because the switch copies only the core table inventory. Select the intended database at initialization for such a distribution. Upgrade backups include all registered schemas. Rotation rewraps data keys. Both operations interrupt member tasks and have independent maintenance receipts. Inspect the result, use `maintenance-recover` for a recoverable interrupted operation, and follow its recovery instructions instead of manually editing connection files or deleting the maintenance marker. Preserve the source database and recovery files until the new deployment has been verified.
 
 Rotation requires a selected database with an initialized platform schema; a first administrator is not required. Before selection or schema initialization, the command refuses before entering maintenance, closing admission or stopping services. It does not change the deployment identity, database password or data keys.
 
@@ -193,9 +193,7 @@ does not move data. Back up both roots, configuration and permissions together.
 
 Every new account, including the first administrator, stores its home and workspace under `_spaces/<spaceId>` in the user data root. Existing accounts keep their stored directory mapping; no old directory is moved or removed.
 
-The management API exposes a persistent opaque `spaceId`. Recreating a deleted
-username creates a different space and does not restore its files, sessions or model
-access credentials. Upgrading the session format requires signing in again.
+The management API exposes a persistent opaque `spaceId`. Deleting an account permanently reserves its username. Its files are retained on the data volume and its sessions and model access credentials are revoked. Upgrading the session format requires signing in again.
 
 Members enter `/app/<spaceId>/` after login. The old root entry redirects there;
 administrators retain `/admin` and its Open DSH link. The platform checks the

@@ -75,7 +75,7 @@ it('serializes independent reset owners, persists the member window and keeps ad
     await f.service().reset(member, member.username, origin)
     expect((await f.persistence.history.get(member.spaceId))?.lastMemberAcceptedAt).toBe(600000)
     await f.accounts.delete('member')
-    const replacement = await f.accounts.create({ username: 'member', password: 'replacement-password', email: '' })
+    const replacement = await f.accounts.create({ username: 'successor', password: 'replacement-password', email: '' })
     expect(replacement.spaceId).not.toBe(member.spaceId)
     expect(await f.persistence.history.get(member.spaceId)).toBeUndefined()
     expect(await f.persistence.history.get(replacement.spaceId)).toBeUndefined()
@@ -105,7 +105,7 @@ it('starts no external effects and consumes no cooldown when acceptance COMMIT i
   }
 })
 
-it('rejects an old target before acceptance when the username was recreated during admission', async () => {
+it('rejects an old target before acceptance when the member was deleted during admission', async () => {
   const f = await fixture()
   let release!: () => void, entered!: () => void
   const gate = new Promise<void>(resolve => {
@@ -131,7 +131,7 @@ it('rejects an old target before acceptance when the username was recreated duri
     const rejected = expect(pending).rejects.toMatchObject({ code: 'environment-space-changed' })
     await reached
     await f.accounts.delete(member.username)
-    const replacement = await f.accounts.create({ username: 'member', password: 'replacement-password', email: '' })
+    const replacement = await f.accounts.create({ username: 'successor', password: 'replacement-password', email: '' })
     release()
     await rejected
     expect(f.effects()).toBe(0)

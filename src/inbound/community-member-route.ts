@@ -18,6 +18,11 @@ import { sendHtml, sendText } from './http-response.js'
 import { communityRecoveryPage } from './community-recovery-page.js'
 
 export function createCommunityMemberRoute(deps: {
+  readonly menu?: (
+    account: Awaited<ReturnType<CommunityEntry['account']>>,
+    locale: import('../domain/platform-language.js').PlatformLocale,
+    deferred: boolean,
+  ) => Promise<Pick<CommunitySelfIdentity, 'menuAvailable' | 'menuItems'>>
   readonly entry: CommunityEntry
   readonly environment: CommunityEnvironmentRecovery
   readonly features: Pick<NativeFeatures, 'platformFeatures'>
@@ -44,7 +49,8 @@ export function createCommunityMemberRoute(deps: {
       }
       try {
         const account = await deps.entry.account(username)
-        const identity: CommunitySelfIdentity = { username: account.username, admin: account.admin }
+        const menu = await deps.menu?.(account, requestLanguage(request).locale, request.headers.prefer === 'menu=defer')
+        const identity: CommunitySelfIdentity = { username: account.username, admin: account.admin, ...menu }
         sendCommunityJson(response, 200, identity)
       } catch (error) {
         handleCommunityFailure(response, error, true)

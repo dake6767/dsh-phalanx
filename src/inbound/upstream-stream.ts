@@ -30,16 +30,22 @@ export async function pipeUpstreamBody(
   controller: AbortController,
   idleMs?: number,
   observe?: (chunk: Uint8Array) => void,
-): Promise<boolean> {
+): Promise<'complete' | 'cancelled' | 'timeout'> {
+  let timedOut = false
+  const interrupted = (): 'timeout' | 'cancelled' => {
+    if (!response.destroyed) response.destroy()
+    return timedOut ? 'timeout' : 'cancelled'
+  }
   if (body === null) {
     response.end()
-    return !response.destroyed && !controller.signal.aborted
+    return !response.destroyed && !controller.signal.aborted ? 'complete' : interrupted()
   }
   let idleTimer: NodeJS.Timeout | undefined
   const resetIdle = (): void => {
     if (idleMs === undefined) return
     if (idleTimer !== undefined) clearTimeout(idleTimer)
     idleTimer = setTimeout(() => {
+      timedOut = true
       controller.abort()
     }, idleMs)
   }
@@ -56,12 +62,12 @@ export async function pipeUpstreamBody(
       }
       await forwarding
     }
-    if (response.destroyed || controller.signal.aborted) return false
+    if (response.destroyed || controller.signal.aborted) return interrupted()
     response.end()
-    return true
+    return 'complete'
   } catch (error) {
-    if (!response.destroyed) response.destroy(error instanceof Error ? error : undefined)
-    return false
+    if (response.destroyed || controller.signal.aborted) return interrupted()
+    throw error
   } finally {
     if (idleTimer !== undefined) clearTimeout(idleTimer)
   }

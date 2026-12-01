@@ -14,6 +14,7 @@ export async function communityAccountView(
   return {
     ...(recent === undefined ? {} : { lastEnvironmentReset: recent }),
     username: account.username,
+    hasLocalPassword: account.hasLocalPassword,
     groupId: account.groupId,
     spaceId: account.spaceId,
     email: account.email,

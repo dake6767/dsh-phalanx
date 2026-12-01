@@ -123,9 +123,9 @@ describe('community default model gateway HTTP seam', () => {
       await accounts.delete('alice')
       expect((await call(alice)).status).toBe(403)
       expect((await call(bob)).status).toBe(200)
-      await accounts.create({ username: 'alice', email: 'replacement@example.test', password: 'replacement-password' })
+      const successor = await accounts.create({ username: 'successor', email: 'replacement@example.test', password: 'replacement-password' })
       expect((await call(alice)).status).toBe(403)
-      const replacement = await access.forUser('alice', (await accounts.getState('alice'))!.spaceId)
+      const replacement = await access.forUser(successor.username, successor.spaceId)
       expect(replacement).not.toBe(alice)
       expect((await call(replacement)).status).toBe(200)
     } finally {

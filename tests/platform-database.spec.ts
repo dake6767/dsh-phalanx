@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Pool } from 'pg'
 import { expect, it } from 'vitest'
 import { PlatformDatabase } from '../src/adapters/platform-database.js'
+import { PostgresCommunityAccountStore } from '../src/adapters/postgres-community-accounts.js'
 import { PLATFORM_MIGRATIONS, PLATFORM_SCHEMA_VERSION, platformCoreSchema } from '../src/adapters/platform-schema.js'
 import { FilePlatformSecrets } from '../src/adapters/platform-secrets.js'
 import { postgresConnection } from './support/postgres.js'
@@ -364,6 +365,39 @@ it('refuses predecessor file-backed runtime bindings without discarding their st
     expect(await database.query("SELECT to_regclass('dsh_phalanx.mcp_state') IS NOT NULL AS preserved")).toEqual([{ preserved: true }])
   } finally {
     await Promise.all([database.close(), resumed.close()])
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('preserves the password, session epoch and space when opening a predecessor account schema', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'account-schema-upgrade-'))
+  const masterKeyPath = join(root, 'master.key'),
+    secrets = FilePlatformSecrets.create(masterKeyPath)
+  const security = { masterKeyPath, registry: secrets.registry() }
+  secrets.close()
+  const connection = postgresConnection()
+  const previous = new PlatformDatabase(connection, security),
+    upgraded = new PlatformDatabase(connection, security)
+  try {
+    await previous.initialize()
+    const accounts = new PostgresCommunityAccountStore(previous)
+    const original = await accounts.createFirstAdmin({ username: 'admin', password: 'existing', email: '' })
+    await previous.transaction(async sql => {
+      await sql.query('ALTER TABLE dsh_phalanx.accounts ALTER COLUMN password_hash SET NOT NULL')
+      await sql.query('DELETE FROM dsh_phalanx.schema_migrations WHERE version=28')
+    })
+    await previous.close()
+    await upgraded.initialize()
+    const current = new PostgresCommunityAccountStore(upgraded)
+    expect(await current.authenticate('admin', 'existing')).toMatchObject({
+      spaceId: original.spaceId,
+      sessionEpoch: original.sessionEpoch,
+      hasLocalPassword: true,
+    })
+    expect(await current.create({ username: 'new-member' })).toMatchObject({ hasLocalPassword: false })
+  } finally {
+    await previous.close()
+    await upgraded.close()
     rmSync(root, { recursive: true, force: true })
   }
 })

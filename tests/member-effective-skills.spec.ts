@@ -19,7 +19,7 @@ it('selects current skills by group and publication, with managed precedence and
     {
       get: async username =>
         username === 'member'
-          ? { username, spaceId: 'space', sessionEpoch: 0, email: '', admin: false, groupId, disabled, createdAt: 0, updatedAt: 0 }
+          ? { username, spaceId: 'space', sessionEpoch: 0, hasLocalPassword: true, email: '', admin: false, groupId, disabled, createdAt: 0, updatedAt: 0 }
           : undefined,
       listGroups: async () => [
         { id: 'members', name: 'Members', kind: 'ordinary', memberCount: 1, isDefault: true },
@@ -79,6 +79,7 @@ it('expands granted and selected packs, deduplicates with managed precedence and
         username: 'member',
         spaceId: 'space',
         sessionEpoch: 0,
+        hasLocalPassword: true,
         email: '',
         admin,
         groupId: 'group',

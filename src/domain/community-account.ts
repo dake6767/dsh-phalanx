@@ -13,17 +13,23 @@ export type CommunityAccountActor = Pick<CommunityAccountState, 'username' | 'sp
 
 /** Public account facts. Password hashes remain private to the store adapter. */
 export interface CommunityAccountRecord extends CommunityAccountState {
+  readonly hasLocalPassword: boolean
   readonly email: string
   readonly groupId: string
   readonly createdAt: number
   readonly updatedAt: number
 }
 
-export interface CommunityCreateAccountInput {
+export interface CommunityProvisionAccountInput {
   readonly username: string
+  readonly email?: string
+  readonly password?: string
+  readonly groupId?: string
+}
+
+export interface CommunityCreateAccountInput extends CommunityProvisionAccountInput {
   readonly email: string
   readonly password: string
-  readonly groupId?: string
 }
 
 export class CommunityAuthenticationError extends Error {
@@ -49,7 +55,7 @@ export class CommunityAccountOperationError extends Error {
 }
 
 export function validateCommunityPassword(password: string): void {
-  if (password.length === 0) throw new BusinessRuleError('invalid', 'Password is required', 'password-required')
+  if (typeof password !== 'string' || password.length === 0) throw new BusinessRuleError('invalid', 'Password is required', 'password-required')
 }
 
 export function assertCommunityAdminChange(
@@ -62,17 +68,18 @@ export function assertCommunityAdminChange(
   }
 }
 
-export function validatedCommunityAccountInput(input: CommunityCreateAccountInput): CommunityCreateAccountInput {
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(input.username))
+export function validatedCommunityAccountInput({ username, email: suppliedEmail, password, groupId }: CommunityProvisionAccountInput) {
+  if (typeof username !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(username))
     throw new BusinessRuleError('invalid', 'Username must use lowercase letters, digits, underscores or hyphens', 'username-invalid')
-  const email = input.email.trim()
-  validateCommunityPassword(input.password)
-  return { username: input.username, email, password: input.password }
+  const email = suppliedEmail === undefined || (typeof suppliedEmail === 'string' && suppliedEmail.trim() === '') ? '' : validatedCommunityEmail(suppliedEmail)
+  if (password !== undefined) validateCommunityPassword(password)
+  if (groupId !== undefined && typeof groupId !== 'string') throw new BusinessRuleError('invalid', 'Invalid group', 'account-fields-invalid')
+  return { username, email, password, groupId }
 }
 import { BusinessRuleError } from './business-error.js'
 
 export function validatedCommunityEmail(email: string): string {
-  const value = email.trim()
+  const value = typeof email === 'string' ? email.trim() : ''
   if (value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value)) throw new BusinessRuleError('invalid', 'Enter a valid email address', 'email-invalid')
   return value
 }

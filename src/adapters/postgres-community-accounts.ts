@@ -1,7 +1,7 @@
 import { publicRecord, type AccountRow } from './postgres-community-account-record.js'
 import { randomBytes } from 'node:crypto'
 import type { PlatformDatabase, PlatformSql } from './platform-database.js'
-import type { CommunityAccountRecord, CommunityAccountState, CommunityCreateAccountInput } from '../domain/community-account.js'
+import type { CommunityAccountRecord, CommunityAccountState, CommunityCreateAccountInput, CommunityProvisionAccountInput } from '../domain/community-account.js'
 import { assertCommunityAdminChange, validateCommunityPassword, validatedCommunityAccountInput, validatedCommunityEmail } from '../domain/community-account.js'
 import { BusinessRuleError } from '../domain/business-error.js'
 import { hashPassword, verifyPassword } from '../domain/password.js'
@@ -21,40 +21,78 @@ export async function readCommunityUserSpace(sql: PlatformSql, username: string)
 /** Community identity persistence through the shared platform PostgreSQL owner. */
 export class PostgresCommunityAccountStore implements CommunityAccountStorePort, CommunityUserSpaceReaderPort {
   private readonly dummyHash = hashPassword(randomBytes(32).toString('base64url'))
+  private readonly createdListeners = new Set<(account: CommunityAccountRecord) => void | Promise<void>>()
+  private readonly pending = new Set<Promise<unknown>>()
+  private stopping = false
   constructor(private readonly database: PlatformDatabase) {}
+  async stop(): Promise<void> {
+    this.stopping = true
+    while (this.pending.size) await Promise.allSettled([...this.pending])
+    this.createdListeners.clear()
+  }
+  private track<T>(work: Promise<T>): Promise<T> {
+    this.pending.add(work)
+    const finished = () => this.pending.delete(work)
+    void work.then(finished, finished)
+    return work
+  }
+  onCreated(listener: (account: CommunityAccountRecord) => void | Promise<void>): () => void {
+    if (this.stopping) throw Error('Account creation has stopped')
+    this.createdListeners.add(listener)
+    return () => {
+      this.createdListeners.delete(listener)
+    }
+  }
   async bootstrapComplete(): Promise<boolean> {
     return (await this.database.query<{ completed: boolean }>('SELECT completed FROM dsh_phalanx.bootstrap_state WHERE id=1'))[0]!.completed
   }
   async createFirstAdmin(input: CommunityCreateAccountInput): Promise<CommunityAccountRecord> {
     return await this.insert(input, true)
   }
-  async create(input: CommunityCreateAccountInput): Promise<CommunityAccountRecord> {
+  async create(input: CommunityProvisionAccountInput): Promise<CommunityAccountRecord> {
     return await this.insert(input, false)
   }
-  private async insert(input: CommunityCreateAccountInput, firstAdmin: boolean): Promise<CommunityAccountRecord> {
-    const { email } = validatedCommunityAccountInput(input),
-      digest = await hashPassword(input.password)
-    return await this.database.transaction(async sql => {
-      await sql.query(transactionLock(AdvisoryLock.accounts))
-      if (firstAdmin) {
-        const [state] = await sql.query<{ completed: boolean }>('SELECT completed FROM dsh_phalanx.bootstrap_state WHERE id=1 FOR UPDATE')
-        if (state!.completed) throw new BusinessRuleError('conflict', 'Bootstrap is already complete', 'bootstrap-complete')
-      }
-      await this.assertAvailable(sql, input.username, email)
-      const groups = await this.groups(sql),
-        groupId = firstAdmin ? 'admin' : (input.groupId ?? groups.find(row => row.isDefault)!.id)
-      assertCommunityGroupRole(requiredCommunityGroup(groups, groupId), firstAdmin)
-      const now = Date.now(),
-        spaceId = randomBytes(16).toString('hex')
-      const storageKey = `_spaces/${spaceId}`
-      const [row] = await sql.query<AccountRow>(
-        `INSERT INTO dsh_phalanx.accounts(username,email,password_hash,admin,created_at,updated_at,space_id,storage_key,group_id)
+  private async insert(input: CommunityProvisionAccountInput, firstAdmin: boolean): Promise<CommunityAccountRecord> {
+    if (this.stopping) throw Error('Account creation has stopped')
+    const values = validatedCommunityAccountInput(input)
+    if (firstAdmin) validateCommunityPassword(values.password ?? '')
+    return await this.track(this.persist(values, firstAdmin))
+  }
+  private async persist({ username, email, password, groupId: requestedGroup }: ReturnType<typeof validatedCommunityAccountInput>, firstAdmin: boolean) {
+    const digest = password === undefined ? null : await hashPassword(password)
+    return await this.database.transaction(
+      async sql => {
+        await sql.query(transactionLock(AdvisoryLock.accounts))
+        if (firstAdmin) {
+          const [state] = await sql.query<{ completed: boolean }>('SELECT completed FROM dsh_phalanx.bootstrap_state WHERE id=1 FOR UPDATE')
+          if (state!.completed) throw new BusinessRuleError('conflict', 'Bootstrap is already complete', 'bootstrap-complete')
+        }
+        await this.assertAvailable(sql, username, email)
+        const groups = await this.groups(sql),
+          groupId = firstAdmin ? 'admin' : (requestedGroup ?? groups.find(row => row.isDefault)!.id)
+        assertCommunityGroupRole(requiredCommunityGroup(groups, groupId), firstAdmin)
+        const now = Date.now(),
+          spaceId = randomBytes(16).toString('hex')
+        const storageKey = `_spaces/${spaceId}`
+        const [row] = await sql.query<AccountRow>(
+          `INSERT INTO dsh_phalanx.accounts(username,email,password_hash,admin,created_at,updated_at,space_id,storage_key,group_id)
         VALUES($1,$2,$3,$4,$5,$5,$6,$7,$8) RETURNING *`,
-        [input.username, email || null, digest, firstAdmin, now, spaceId, storageKey, groupId],
-      )
-      if (firstAdmin) await sql.query('UPDATE dsh_phalanx.bootstrap_state SET completed=true WHERE id=1')
-      return publicRecord(row!)
-    })
+          [username, email || null, digest, firstAdmin, now, spaceId, storageKey, groupId],
+        )
+        if (firstAdmin) await sql.query('UPDATE dsh_phalanx.bootstrap_state SET completed=true WHERE id=1')
+        return publicRecord(row!)
+      },
+      created => {
+        for (const listener of this.createdListeners) {
+          const account = { ...created }
+          this.track(
+            Promise.resolve()
+              .then(() => listener(account))
+              .catch(() => console.warn('Account creation listener failed')),
+          )
+        }
+      },
+    )
   }
   async listGroups(): Promise<readonly CommunityGroupRecord[]> {
     return await this.groups(this.database)
@@ -101,7 +139,7 @@ export class PostgresCommunityAccountStore implements CommunityAccountStorePort,
     const row = await this.row(this.database, username)
     const valid = await verifyPassword(password, row?.password_hash ?? (await this.dummyHash))
     const current = await this.row(this.database, username)
-    return valid && row && current?.password_hash === row.password_hash && !current.disabled ? publicRecord(current) : undefined
+    return valid && row?.password_hash && current?.password_hash === row.password_hash && !current.disabled ? publicRecord(current) : undefined
   }
   async resetPassword(username: string, password: string): Promise<void> {
     validateCommunityPassword(password)
@@ -228,7 +266,8 @@ export class PostgresCommunityAccountStore implements CommunityAccountStorePort,
     return readCommunityUserSpace(this.database, username)
   }
   private async assertAvailable(sql: PlatformSql, username: string, email: string): Promise<void> {
-    if (await this.row(sql, username)) throw new BusinessRuleError('conflict', 'Username is already in use', 'username-in-use')
+    if ((await this.row(sql, username)) || (await sql.query('SELECT 1 FROM dsh_phalanx.retired_accounts WHERE username=$1', [username])).length)
+      throw new BusinessRuleError('conflict', 'Username is already in use', 'username-in-use')
     if (email && (await sql.query('SELECT 1 FROM dsh_phalanx.accounts WHERE lower(email)=lower($1)', [email])).length)
       throw new BusinessRuleError('conflict', 'Email is already in use', 'email-in-use')
   }

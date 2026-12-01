@@ -1,8 +1,5 @@
-import { parseCookie } from 'cookie-es'
-import { PLATFORM_COOKIE } from './platform-session.js'
 import { CommunityAuthenticationError } from '../domain/community-account.js'
 import { handleCommunityFailure } from './community-errors.js'
-import { accountChangeCookie } from './account-change-cookie.js'
 import { currentSignedInSession } from './platform-signed-in-accounts.js'
 import { requestedPlatformDatabaseConnection } from '../domain/platform-database.js'
 import { BusinessRuleError } from '../domain/business-error.js'
@@ -12,82 +9,28 @@ import { sendCommunityJson } from './community-errors.js'
 import { requestLanguage } from './platform-language.js'
 import { platformError } from '../domain/platform-copy.js'
 import { communitySpacePath } from '../domain/community-space.js'
-import type { CommunityAccountRecord } from '../domain/community-account.js'
+import type { createCommunitySessionIssuer } from './community-session-issuer.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { CommunityEntry } from '../use-cases/community-entry.js'
 import type { CommunityOnboarding } from '../use-cases/community-onboarding.js'
 import { assertCommunityOrigin, readCommunityForm } from './community-request.js'
 import { communityAdministratorForm, communityBootstrapClosedPage, communityBootstrapPage, communityLoginPage } from './community-account-pages.js'
 import { sendHtml, sendText } from './http-response.js'
-import { platformSessionCookie, loginStorageHeaders, mountedDshCookie, secureDshCookie, type PlatformSessionCodec } from './platform-session.js'
+import type { PlatformSessionCodec } from './platform-session.js'
 import type { SignedInAccountRoutes } from './signed-in-account-routes.js'
 
 export function communityAccountRoutes(deps: {
+  readonly loginPage?: typeof communityLoginPage
   readonly databaseOnboarding?: CommunityDatabaseOnboarding
   readonly recordsReady?: () => boolean
   readonly onboarding: CommunityOnboarding
   readonly entry: CommunityEntry
   readonly sessions: PlatformSessionCodec
   readonly origin: () => URL
+  readonly signedIn: ReturnType<typeof createCommunitySessionIssuer>
   readonly signedInAccounts: SignedInAccountRoutes
 }) {
-  /** A successful sign in remembers the account; bootstrap of a fresh installation never depends on stale cookies. */
-  const signedIn = async (
-    request: IncomingMessage,
-    response: ServerResponse,
-    origin: URL,
-    account: CommunityAccountRecord,
-    cookies: readonly string[],
-    remember: 'remembered-accounts' | 'bootstrap',
-    directed?: { target: CommunityAccountRecord; actor: CommunityAccountRecord },
-  ): Promise<void> => {
-    const token = deps.sessions.issue(account)
-    const remembered = deps.signedInAccounts.forLogin(
-      request,
-      account,
-      token,
-      directed
-        ? {
-            userId: directed.actor.username,
-            marker: deps.sessions.storageAccountMarker(directed.actor.spaceId),
-            token: parseCookie(request.headers.cookie ?? '')[PLATFORM_COOKIE]!,
-          }
-        : undefined,
-    )
-    if (remembered === 'full' && remember === 'remembered-accounts') {
-      // The browser already remembers ten accounts; none is displaced and the sign-in is refused.
-      const { locale, preference } = requestLanguage(request)
-      sendHtml(
-        response,
-        403,
-        communityLoginPage(
-          platformError(locale, {
-            code: 'signed-in-accounts-full',
-            error: 'This browser already remembers 10 accounts. Remove one before signing in to another.',
-          }),
-          locale,
-          preference,
-          directed ? [] : await deps.signedInAccounts.loginChoices(request),
-          directed?.target.username,
-          false,
-          directed?.target.spaceId,
-        ),
-      )
-      return
-    }
-    response.writeHead(303, {
-      location: remember === 'bootstrap' ? '/admin/initial-model' : account.admin && !directed ? '/admin' : communitySpacePath(account.spaceId),
-      'cache-control': 'no-store',
-      ...loginStorageHeaders(request, deps.sessions, account.spaceId, origin, [
-        platformSessionCookie(token, deps.sessions.maxAgeSeconds, origin),
-        ...(currentSignedInSession(deps.sessions, request)?.spaceId === account.spaceId ? [] : [accountChangeCookie('switched', origin)]),
-        // Bootstrap of a fresh installation proceeds without remembering when the list is full.
-        ...(remembered === 'full' ? [] : [remembered]),
-        ...cookies.map(cookie => secureDshCookie(mountedDshCookie(cookie, communitySpacePath(account.spaceId)), origin)),
-      ]),
-    })
-    response.end()
-  }
+  const loginPage = deps.loginPage ?? communityLoginPage
   const directedTarget = async (request: IncomingMessage) => {
     const query = new URL(request.url ?? '/', deps.origin()).searchParams
     if (!query.has('member')) return undefined
@@ -99,7 +42,7 @@ export function communityAccountRoutes(deps: {
     const target = (await deps.onboarding.list(actor.username)).find(
       account => account.username === query.get('member') && account.spaceId === query.get('space'),
     )
-    if (!target || target.disabled) throw new BusinessRuleError('missing', 'Account is no longer active', 'account-inactive')
+    if (!target || target.disabled || !target.hasLocalPassword) throw new BusinessRuleError('missing', 'Account is no longer active', 'account-inactive')
     return { actor, target }
   }
   return {
@@ -113,14 +56,14 @@ export function communityAccountRoutes(deps: {
       const query = new URL(request.url ?? '/', deps.origin()).searchParams
       const directed = await directedTarget(request)
       if (directed) {
-        sendHtml(response, 200, communityLoginPage(undefined, locale, preference, [], directed.target.username, false, directed.target.spaceId))
+        sendHtml(response, 200, loginPage(undefined, locale, preference, [], directed.target.username, false, directed.target.spaceId))
         return
       }
       const other = query.get('other')
       const username = query.get('username')
       const choices = other === null && username === null ? await deps.signedInAccounts.loginChoices(request) : []
       const accounts = query.has('accounts') || choices.some(account => account.status === 'available' || account.status === 'current') ? choices : []
-      sendHtml(response, 200, communityLoginPage(undefined, locale, preference, accounts, username === null ? undefined : username, choices.length > 0))
+      sendHtml(response, 200, loginPage(undefined, locale, preference, accounts, username === null ? undefined : username, choices.length > 0))
     },
     bootstrap: async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
       const { locale, preference } = requestLanguage(request)
@@ -186,7 +129,7 @@ export function communityAccountRoutes(deps: {
         email: form.get('email') ?? '',
         password: form.get('password') ?? '',
       })
-      await signedIn(request, response, deps.origin(), account, [], 'bootstrap')
+      await deps.signedIn(request, response, deps.origin(), account, [], 'bootstrap')
     },
     login: async (request: IncomingMessage, response: ServerResponse, origin: URL): Promise<void> => {
       assertCommunityOrigin(request, origin)
@@ -199,12 +142,12 @@ export function communityAccountRoutes(deps: {
           if (!current || account.spaceId !== current.target.spaceId || account.sessionEpoch !== current.target.sessionEpoch)
             throw new CommunityAuthenticationError('Account is no longer active', 'account-inactive')
         }
-        await signedIn(request, response, origin, account, cookies, 'remembered-accounts', directed)
+        await deps.signedIn(request, response, origin, account, cookies, 'remembered-accounts', directed)
       } catch (error) {
         if (!directed) throw error
         const { locale, preference } = requestLanguage(request)
         handleCommunityFailure(response, error, false, detail =>
-          communityLoginPage(platformError(locale, detail), locale, preference, [], directed.target.username, false, directed.target.spaceId),
+          loginPage(platformError(locale, detail), locale, preference, [], directed.target.username, false, directed.target.spaceId),
         )
       }
     },

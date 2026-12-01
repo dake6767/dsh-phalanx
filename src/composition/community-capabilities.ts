@@ -110,7 +110,7 @@ export function createCommunityCapabilities(input: {
     { store: packState.store.view, grants: packState.grants.view, selections: packState.selections.view },
     experts,
   )
-  const usage: UsagePolicy = new UsagePolicy(usageStore, clock, accounts, options.testOnlyUsageDecision, new ExecutionMaintenance(), effectiveSkills)
+  const usage: UsagePolicy = new UsagePolicy(usageStore, clock, accounts, options.usageDecision, new ExecutionMaintenance(), effectiveSkills)
   const memberDependencies = new MemberRuntimeDependencies(
     accounts,
     effectiveSkills,

@@ -9,7 +9,18 @@ function bench() {
   let id = 0
   let admin = true
   const service = new SharedModelAdministration(
-    { get: async () => ({ ...actor, admin, groupId: admin ? 'admin' : 'default', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    {
+      get: async () => ({
+        ...actor,
+        admin,
+        groupId: admin ? 'admin' : 'default',
+        hasLocalPassword: true,
+        email: '',
+        disabled: false,
+        createdAt: 0,
+        updatedAt: 0,
+      }),
+    },
     {
       read: () => state,
       save: async next => {

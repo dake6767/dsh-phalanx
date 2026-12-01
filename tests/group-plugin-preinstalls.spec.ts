@@ -3,7 +3,18 @@ import { GroupPluginPreinstalls } from '../src/use-cases/group-plugin-preinstall
 import type { PluginInstallation } from '../src/ports/plugin-installations.js'
 
 function setup() {
-  const alice = { username: 'alice', spaceId: 'a', sessionEpoch: 0, groupId: 'members', disabled: false, email: '', admin: false, createdAt: 0, updatedAt: 0 }
+  const alice = {
+    username: 'alice',
+    spaceId: 'a',
+    sessionEpoch: 0,
+    groupId: 'members',
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    admin: false,
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const bob = { ...alice, username: 'bob', spaceId: 'b' },
     accounts = [alice, bob]
   const plugin = {

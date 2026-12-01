@@ -5,7 +5,7 @@ import { McpServices } from '../src/use-cases/mcp-services.js'
 import type { McpState } from '../src/domain/mcp-service.js'
 it('records discovered tools, new tools, failures and rejects stale results without blocking edits', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  const account = { ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
   let state: McpState = { services: [], grants: {} }
   const services = new McpServices(
     { get: async () => account, list: async () => [account], listGroups: async () => [] },
@@ -62,7 +62,7 @@ it('records discovered tools, new tools, failures and rejects stale results with
 
 it('discovers member-container tools through the prepared member path without enabling the administrator service', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 },
-    account = { ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
+    account = { ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
   let state: McpState = { services: [], grants: {} },
     memberCalls = 0
   const services = new McpServices(

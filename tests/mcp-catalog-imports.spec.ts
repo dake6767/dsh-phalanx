@@ -25,6 +25,7 @@ function fixture(synchronize: () => Promise<void> = async () => {}, runtime?: im
     groupId: username === 'admin' ? 'admins' : 'members',
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

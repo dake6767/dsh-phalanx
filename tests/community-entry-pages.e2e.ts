@@ -23,27 +23,59 @@ afterEach(async () => {
   await app?.stop()
   if (root) await removeCommunityFixture(root)
 })
-it('allows external bootstrap document links while rejecting cross-origin actions and subresources', async () => {
+it('allows external bootstrap document and declared callback links while rejecting cross-origin actions and subresources', async () => {
   root = await mkdtemp(join(tmpdir(), 'bootstrap-navigation-'))
   const port = await loopbackPort()
   const origin = `http://app.example.localhost:${port}`
-  app = createCommunityApplication({
-    listen: { host: '127.0.0.1', port, publicOrigin: origin },
-    sessionSecret: 'bootstrap-navigation-session-secret-32bytes',
-    runtime: {
-      command: '/unavailable-dsh',
-      args: [],
-      dataRoot: root,
-      defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'https://api.deepseek.com' } },
+  app = createCommunityApplication(
+    {
+      listen: { host: '127.0.0.1', port, publicOrigin: origin },
+      sessionSecret: 'bootstrap-navigation-session-secret-32bytes',
+      runtime: {
+        command: '/unavailable-dsh',
+        args: [],
+        dataRoot: root,
+        defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'https://api.deepseek.com' } },
+      },
     },
-  })
+    {
+      compose(ctx) {
+        ctx.registerRoute({
+          method: 'GET',
+          access: 'public',
+          path: '/register',
+          takeover: true,
+          allowExternalNavigation: true,
+          handle(_req, res) {
+            res.writeHead(200, { 'content-type': 'text/plain' }).end('Registered landing')
+          },
+        })
+        ctx.registerRoute({
+          method: 'GET',
+          access: 'member',
+          path: '/extensions/member/profile',
+          handle(_req, res, { account }) {
+            res.writeHead(200, { 'content-type': 'text/plain' }).end(account.username)
+          },
+        })
+        ctx.registerRoute({
+          method: 'GET',
+          access: 'admin',
+          path: '/extensions/admin/settings',
+          handle(_req, res, { account }) {
+            res.writeHead(200, { 'content-type': 'text/plain' }).end(account.username)
+          },
+        })
+      },
+    },
+  )
   await app.start()
   browser = await chromium.launch({ headless: true, args: ['--proxy-server=direct://', '--host-resolver-rules=MAP *.localhost 127.0.0.1'] })
   const context = await browser.newContext({ locale: 'en' })
   const page = await context.newPage()
   navigationSource = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html' })
-    response.end(`<a href="${origin}/bootstrap">Initialize</a>`)
+    response.end(`<a href="${origin}/bootstrap">Initialize</a> <a href="${origin}/register">Continue</a>`)
   })
   await new Promise<void>(resolve => navigationSource!.listen(0, '127.0.0.1', resolve))
   const sourcePort = (navigationSource.address() as { port: number }).port
@@ -51,6 +83,13 @@ it('allows external bootstrap document links while rejecting cross-origin action
     [`http://outside.localhost:${sourcePort}`, 'cross-site'],
     [`http://other.example.localhost:${sourcePort}`, 'same-site'],
   ] as const) {
+    await page.goto(source)
+    const callback = page.waitForResponse(response => response.url() === origin + '/register' && response.request().isNavigationRequest())
+    await page.getByRole('link', { name: 'Continue' }).click()
+    const landed = await callback
+    expect(landed.status()).toBe(200)
+    expect((await landed.request().allHeaders())['sec-fetch-site']).toBe(site)
+    await page.getByText('Registered landing', { exact: true }).waitFor()
     await page.goto(source)
     const navigation = page.waitForResponse(response => response.url() === origin + '/bootstrap' && response.request().isNavigationRequest())
     await page.getByRole('link', { name: 'Initialize', exact: true }).click()
@@ -84,6 +123,25 @@ it('allows external bootstrap document links while rejecting cross-origin action
     expect((await deniedPost).status()).toBe(403)
     await postNavigation
   }
+  const registration = await context.request.post(origin + '/bootstrap', {
+    headers: { origin },
+    form: { credential: readBootstrapCredential(root)!.credential, username: 'owner', password: 'fixture' },
+    maxRedirects: 0,
+  })
+  expect(registration.status()).toBe(303)
+  expect((await page.goto(origin + '/extensions/admin/settings'))?.status()).toBe(200)
+  await page.getByText('owner', { exact: true }).waitFor()
+  expect(
+    (
+      await context.request.post(origin + '/admin/api/accounts', { headers: { origin }, data: { username: 'reader', password: 'fixture', email: '' } })
+    ).status(),
+  ).toBe(201)
+  const member = await browser.newContext({ locale: 'en' })
+  await member.request.post(origin + '/login', { headers: { origin }, form: { username: 'reader', password: 'fixture' }, maxRedirects: 0 })
+  const profile = await member.newPage()
+  expect((await profile.goto(origin + '/extensions/member/profile'))?.status()).toBe(200)
+  await profile.getByText('reader', { exact: true }).waitFor()
+  expect((await profile.goto(origin + '/extensions/admin/settings'))?.status()).toBe(403)
 })
 
 it('keeps themed entry and complete error pages independent of management assets', async () => {

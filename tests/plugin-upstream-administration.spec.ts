@@ -5,7 +5,18 @@ import type { LibraryPlugin } from '../src/domain/plugin-library.js'
 import { suiteInstallOrigin } from '../src/domain/suite-install.js'
 import type { CatalogPluginServiceSlot } from '../src/domain/suite-service-slots.js'
 
-const admin = { username: 'admin', spaceId: 'a', sessionEpoch: 0, admin: true, disabled: false, groupId: 'g', email: '', createdAt: 0, updatedAt: 0 }
+const admin = {
+  username: 'admin',
+  spaceId: 'a',
+  sessionEpoch: 0,
+  admin: true,
+  disabled: false,
+  groupId: 'g',
+  hasLocalPassword: true,
+  email: '',
+  createdAt: 0,
+  updatedAt: 0,
+}
 function fixture() {
   let rows: readonly PluginUpstream[] = []
   let references: readonly string[] = []

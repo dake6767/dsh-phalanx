@@ -19,7 +19,7 @@ it('keeps the prepared model during a switch and fences late completions after a
   const settle = store.settle.bind(store)
   const settleAttempt = vi.spyOn(store, 'settle').mockRejectedValueOnce(new Error('fixture: temporary database failure')).mockImplementation(settle)
   const voice = new PlatformVoice(
-    { get: async () => ({ ...actor, disabled: false, admin: true, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, disabled: false, admin: true, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     store,
     {
       bytes: () => 10,

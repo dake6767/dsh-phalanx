@@ -187,6 +187,12 @@ export default function CommunityAccountDrawer({
               }
             >
               <dl className="account-details">
+                {!account.hasLocalPassword && (
+                  <>
+                    <dt>{t('Local password')}</dt>
+                    <dd>{t('No local password')}</dd>
+                  </>
+                )}
                 <dt>{t('Space ID')}</dt>
                 <dd className="space-id">{account.spaceId}</dd>
                 <dt>{t('Instance status')}</dt>

@@ -30,19 +30,21 @@ export class PluginUpstreamAccess {
     identified?: (member: UsageMember) => void,
   ) {
     const admission = await this.admission(packageName, name, headers, identified)
-    return await this.commit(packageName, admission, username => ({ username, upstream: admission.upstream }))
+    return await this.commit(packageName, admission, username => ({ username, groupId: admission.account.groupId, upstream: admission.upstream }))
   }
   async register<T>(
     packageName: string,
     name: string,
     headers: Readonly<Record<string, string | readonly string[] | undefined>>,
     register: (
-      grant: { readonly username: string; readonly upstream: PluginUpstream },
+      grant: { readonly username: string; readonly groupId: string; readonly upstream: PluginUpstream },
       onAbort: (cleanup: () => void) => void,
     ) => ReturnType<CommunityAccountRegistration<T>>,
   ) {
     const admission = await this.admission(packageName, name, headers)
-    return await this.commit(packageName, admission, (username, onAbort) => register({ username, upstream: admission.upstream }, onAbort))
+    return await this.commit(packageName, admission, (username, onAbort) =>
+      register({ username, groupId: admission.account.groupId, upstream: admission.upstream }, onAbort),
+    )
   }
   private async commit<T>(
     packageName: string,

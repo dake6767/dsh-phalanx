@@ -22,6 +22,7 @@ export class PlatformDatabase implements PlatformSql {
   private deployment: { id: string; client: PoolClient; lost: () => void } | undefined
   private ownershipLost = false
   private readonly clients = new Set<PoolClient>()
+  private readonly removeCancellation = new WeakMap<PoolClient, () => void>()
   private readonly clientError = () => {}
   private readonly committedTableWrites = new Map<string, number>()
   private readonly writeSubscribers = new Set<{ tables: ReadonlySet<string>; publish: () => Promise<void> }>()
@@ -128,14 +129,15 @@ export class PlatformDatabase implements PlatformSql {
       decrypt: (context, envelope) => (this.assertReady(), secrets.decrypt(context, envelope)),
     }
   }
-  async query<Row extends QueryResultRow = Record<string, unknown>>(text: string, values: readonly unknown[] = []): Promise<Row[]> {
+  async query<Row extends QueryResultRow = Record<string, unknown>>(text: string, values: readonly unknown[] = [], signal?: AbortSignal): Promise<Row[]> {
     this.assertReady()
-    const client = await this.connect()
+    const client = await this.connect(signal)
     let rows: Row[] = [],
       failure: { cause: unknown } | undefined
     let publications: Promise<void>[] = []
     try {
       this.assertReady()
+      signal?.throwIfAborted()
       const response = await client.query<Row>(text, [...values])
       const table = writtenTable(text, response.command)
       if (table && response.rowCount !== 0) publications = this.recordWrites([table])
@@ -149,9 +151,9 @@ export class PlatformDatabase implements PlatformSql {
     await this.completePublications(publications, failure)
     return rows
   }
-  async transaction<T>(operation: (sql: PlatformSql) => Promise<T>, onCommitted?: (value: T) => void): Promise<T> {
+  async transaction<T>(operation: (sql: PlatformSql) => Promise<T>, onCommitted?: (value: T) => void, signal?: AbortSignal): Promise<T> {
     this.assertReady()
-    const client = await this.connect()
+    const client = await this.connect(signal)
     let value!: T,
       failure: { cause: unknown } | undefined,
       committed = false
@@ -165,6 +167,7 @@ export class PlatformDatabase implements PlatformSql {
       value = await operation({
         query: async <Row extends QueryResultRow>(text: string, values: readonly unknown[] = []) => {
           this.assertReady()
+          signal?.throwIfAborted()
           try {
             const response = await client.query<Row>(text, [...values])
             const table = writtenTable(text, response.command)
@@ -178,6 +181,7 @@ export class PlatformDatabase implements PlatformSql {
         },
       })
       this.assertReady()
+      signal?.throwIfAborted()
       await client.query('COMMIT').catch(error => {
         throw queryError(error)
       })
@@ -185,7 +189,7 @@ export class PlatformDatabase implements PlatformSql {
       publications = this.recordWrites(written)
       this.assertReady()
     } catch (error) {
-      if (!committed) await client.query('ROLLBACK').catch(() => {})
+      if (!committed && !signal?.aborted) await client.query('ROLLBACK').catch(() => {})
       failure = { cause: error }
     } finally {
       this.release(client)
@@ -222,15 +226,21 @@ export class PlatformDatabase implements PlatformSql {
   private assertReady(): void {
     if (!this.ready || this.closing || this.ownershipLost) throw new PlatformDatabaseError('unavailable', 'Platform database is not ready')
   }
-  private async connect(): Promise<PoolClient> {
+  private async connect(signal?: AbortSignal): Promise<PoolClient> {
+    signal?.throwIfAborted()
     try {
       const client = await this.pool.connect()
-      if (this.ownershipLost || this.closing) {
+      if (this.ownershipLost || this.closing || signal?.aborted) {
         client.release(true)
         throw Error('Database ownership is unavailable')
       }
       this.clients.add(client)
       client.on('error', this.clientError)
+      if (signal) {
+        const cancel = () => this.release(client, true)
+        signal.addEventListener('abort', cancel, { once: true })
+        this.removeCancellation.set(client, () => signal.removeEventListener('abort', cancel))
+      }
       return client
     } catch {
       throw new PlatformDatabaseError('unavailable', 'Platform database connection is unavailable; check the database service and connection settings')
@@ -238,6 +248,8 @@ export class PlatformDatabase implements PlatformSql {
   }
   private release(client: PoolClient, destroy = false): void {
     if (!this.clients.delete(client)) return
+    this.removeCancellation.get(client)?.()
+    this.removeCancellation.delete(client)
     client.removeListener('error', this.clientError)
     client.release(destroy)
   }

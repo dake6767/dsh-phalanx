@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PlatformDatabase } from '../src/adapters/platform-database.js'
 import { FilePlatformSecrets } from '../src/adapters/platform-secrets.js'
 import { PostgresCommunityAccountStore } from '../src/adapters/postgres-community-accounts.js'
@@ -55,9 +55,10 @@ it('allocates opaque directories for every new account and preserves existing ma
     await writer.resetPassword('member', 'replacement-password')
     expect(await reader.getSpace('member')).toEqual({ spaceId: member.spaceId, storageKey: 'member' })
     await writer.delete('member')
-    const recreated = await writer.create({ username: 'member', email: '', password: 'password' })
+    await expect(writer.create({ username: 'member' })).rejects.toMatchObject({ code: 'username-in-use' })
+    const recreated = await writer.create({ username: 'successor', email: '', password: 'password' })
     expect(recreated.spaceId).not.toBe(member.spaceId)
-    expect(await reader.getSpace('member')).toEqual({ spaceId: recreated.spaceId, storageKey: `_spaces/${recreated.spaceId}` })
+    expect(await reader.getSpace('successor')).toEqual({ spaceId: recreated.spaceId, storageKey: `_spaces/${recreated.spaceId}` })
   })
 })
 
@@ -241,5 +242,93 @@ it('reclaims registrations in reverse order when PostgreSQL itself rejects the f
     expect(failure).toMatchObject({ code: 'query-failed', sqlState: '23503', message: 'Platform database operation failed; check its connection and schema' })
     await database.query('DROP VIEW dsh_phalanx.accounts; ALTER TABLE dsh_phalanx.stored_accounts RENAME TO accounts')
     expect(await reader.getState('member')).toMatchObject({ disabled: false, sessionEpoch: 0 })
+  })
+})
+
+it('opens members without a local password and reserves retired names across account creation paths', async () => {
+  await fixture(async (writer, reader) => {
+    const admin = await writer.createFirstAdmin({ username: 'admin', email: '', password: 'existing' })
+    const draft = { username: 'first-draft', email: 'first@example.test', password: 'first' }
+    const saving = writer.create(draft)
+    Object.assign(draft, { username: 'second-draft', email: 'second@example.test', password: 'second' })
+    expect(await saving).toMatchObject({ username: 'first-draft', email: 'first@example.test', hasLocalPassword: true })
+    expect(await reader.authenticate('first-draft', 'first')).toBeDefined()
+    const external = await writer.create({ username: 'guest' })
+    expect(admin.hasLocalPassword).toBe(true)
+    expect(external).toMatchObject({ username: 'guest', hasLocalPassword: false, groupId: 'default', email: '' })
+    expect(external).not.toHaveProperty('password_hash')
+    expect(await reader.authenticate('guest', '')).toBeUndefined()
+    expect(await reader.authenticate('guest', 'incorrect')).toBeUndefined()
+    await writer.resetPassword('guest', 'initial')
+    expect(await reader.authenticate('guest', 'initial')).toMatchObject({ hasLocalPassword: true, sessionEpoch: external.sessionEpoch + 1 })
+    await writer.delete('guest')
+    for (const input of [{ username: 'guest' }, { username: 'guest', email: '', password: 'new' }])
+      await expect(writer.create(input)).rejects.toMatchObject({ code: 'username-in-use' })
+    await expect(writer.create({ username: 'bad-email', email: 'not-an-address' })).rejects.toMatchObject({ code: 'email-invalid' })
+    await expect(writer.create({ username: 'bad-group', groupId: 'admin' })).rejects.toMatchObject({ code: 'group-role-conflict' })
+    const group = await writer.createGroup('Project')
+    await writer.setDefaultGroup(group.id)
+    expect(await writer.create({ username: 'future' })).toMatchObject({ groupId: group.id, hasLocalPassword: false })
+    expect(await reader.authenticate('admin', 'existing')).toMatchObject({ spaceId: admin.spaceId, hasLocalPassword: true })
+  })
+})
+
+it('publishes the committed account and group and suppresses events on a deferred commit failure', async () => {
+  await fixture(async (writer, reader, sql) => {
+    const events: string[] = []
+    const observed = new Promise<void>(resolve =>
+      writer.onCreated(async account => {
+        const stored = await reader.get(account.username)
+        events.push(stored?.spaceId === account.spaceId ? stored.groupId : 'missing')
+        resolve()
+      }),
+    )
+    const warn = vi.spyOn(console, 'warn')
+    const unsubscribe = writer.onCreated(() => {
+      throw Error('Observer unavailable')
+    })
+    await writer.create({ username: 'committed' })
+    await observed
+    expect(events).toEqual(['default'])
+    expect(warn).toHaveBeenCalledWith('Account creation listener failed')
+    warn.mockRestore()
+    unsubscribe()
+    await sql.query(`CREATE TABLE dsh_phalanx.account_event_fixture(id text PRIMARY KEY);
+      ALTER TABLE dsh_phalanx.accounts ADD CONSTRAINT account_event_fixture_fk FOREIGN KEY(username)
+      REFERENCES dsh_phalanx.account_event_fixture(id) DEFERRABLE INITIALLY DEFERRED NOT VALID`)
+    await expect(writer.create({ username: 'rolledback' })).rejects.toMatchObject({ sqlState: '23503' })
+    expect(await reader.get('rolledback')).toBeUndefined()
+    expect(events).toEqual(['default'])
+  })
+})
+
+it('finishes an admitted creation notification before the account store stops', async () => {
+  await fixture(async writer => {
+    let enter!: () => void, release!: () => void
+    const entered = new Promise<void>(resolve => {
+      enter = resolve
+    })
+    const allowed = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const order: string[] = []
+    writer.onCreated(async () => {
+      enter()
+      await allowed
+      order.push('delivered')
+    })
+    await writer.create({ username: 'last-member' })
+    await entered
+    const stopped = writer.stop().then(() => {
+      order.push('stopped')
+    })
+    try {
+      await Promise.resolve()
+      expect(order).toEqual([])
+    } finally {
+      release()
+    }
+    await stopped
+    expect(order).toEqual(['delivered', 'stopped'])
   })
 })

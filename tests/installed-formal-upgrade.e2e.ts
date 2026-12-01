@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { execFileText } from '../src/adapters/runtime-command.js'
-import type { CommunityAccountView } from '../src/domain/admin-contract.js'
+import { PLATFORM_SCHEMA_VERSION } from '../src/adapters/platform-schema.js'
+import type { CommunityAccountsPageData, CommunityAccountView } from '../src/domain/admin-contract.js'
 import { newValidationContext } from './fixtures/browser-evidence.js'
 import { runCommunityTerminal, selectCommunityWorkspace, signInCommunity } from './fixtures/community-native-browser.js'
 import { runInstalledUpgrade } from './support/installed-upgrade-scenario.js'
 import { installedExternalDatabaseFixture } from './support/installed-maintenance-observer.js'
-import { installedMemberHome, installedShellArgument, installedUserDataRoot } from './support/installed-storage-layout.js'
+import { installedMemberHome, installedSchemaVersions, installedShellArgument, installedUserDataRoot } from './support/installed-storage-layout.js'
 import { instanceWorkspacePath } from './support/real-dsh-runtime.js'
 
 async function recordFailedUpgrade(evidence: string) {
@@ -84,7 +85,7 @@ it('upgrades the installed formal previous release to this build and preserves a
   }
   const origin = 'http://127.0.0.1:18080'
   const evidence = process.env.DSH_PHALANX_E2E_EVIDENCE_DIR
-  const { memberStorageKey } = await runInstalledUpgrade({
+  const { memberStorageKey, memberEntry, groupId } = await runInstalledUpgrade({
     origin,
     address: '127.0.0.1',
     remote,
@@ -107,6 +108,8 @@ it('upgrades the installed formal previous release to this build and preserves a
   })
   const deployment = JSON.parse(await remote('sudo -n dsh-phalanx status --language en --output json'))
   expect(deployment).toMatchObject({ state: 'running' })
+  const schemas = await installedSchemaVersions(remote)
+  expect(schemas).toContainEqual({ name: 'dsh_phalanx', version: PLATFORM_SCHEMA_VERSION })
   const users = await installedUserDataRoot(remote)
   const workspace = instanceWorkspacePath('', true)
   const username = 'upgrade-space-probe'
@@ -115,19 +118,26 @@ it('upgrades the installed formal previous release to this build and preserves a
   try {
     const admin = await newValidationContext(browser, { locale: 'en' })
     await signInCommunity(await admin.newPage(), origin, 'admin', 'password', true)
+    const response = await admin.request.get(origin + '/admin/api/accounts')
+    expect(response.status()).toBe(200)
+    const { items } = (await response.json()) as CommunityAccountsPageData
+    expect(items.find(account => account.username === 'admin')).toMatchObject({ admin: true, hasLocalPassword: true })
+    const memberAccount = items.find(account => account.username === 'member')
+    expect(memberAccount).toMatchObject({ admin: false, hasLocalPassword: true, groupId })
+    expect(`/app/${memberAccount!.spaceId}/`).toBe(memberEntry)
     const post = (path: string, data: object) => admin.request.post(origin + '/admin/api/' + path, { headers: { origin }, data })
-    const create = async () => {
-      const created = await post('accounts', { username, password, email: '' })
+    const create = async (name: string) => {
+      const created = await post('accounts', { username: name, password, email: '' })
       expect(created.status()).toBe(201)
       const { spaceId } = (await created.json()) as CommunityAccountView
       expect(spaceId).toMatch(/^[a-f0-9]{32}$/u)
       return spaceId
     }
-    const enter = async (spaceId: string, marker: string, command: string) => {
+    const enter = async (name: string, spaceId: string, marker: string, command: string) => {
       const context = await newValidationContext(browser, { locale: 'en' })
       try {
         const page = await context.newPage()
-        await signInCommunity(page, origin, username, password)
+        await signInCommunity(page, origin, name, password)
         expect(page.url()).toBe(`${origin}/app/${spaceId}/`)
         await selectCommunityWorkspace(context, page, origin, workspace, true)
         await runCommunityTerminal(page, command, marker)
@@ -136,13 +146,18 @@ it('upgrades the installed formal previous release to this build and preserves a
       }
     }
     const file = (spaceId: string) => installedShellArgument(`${users}/_spaces/${spaceId}/home/Documents/deepseek-harness/default-workspace/upgrade-space.txt`)
-    const first = await create()
-    await enter(first, 'ORIGINAL_SPACE_READY', "printf original > upgrade-space.txt; printf 'ORIGINAL_%s' 'SPACE_READY'")
+    const first = await create(username)
+    await enter(username, first, 'ORIGINAL_SPACE_READY', "printf original > upgrade-space.txt; printf 'ORIGINAL_%s' 'SPACE_READY'")
     expect(await remote(`sudo -n cat ${file(first)}`)).toBe('original')
     expect((await post(`accounts/${username}/actions`, { action: 'delete' })).status()).toBe(200)
-    const replacement = await create()
+    const reuse = await post('accounts', { username, password, email: '' })
+    expect(reuse.status()).toBe(409)
+    expect(await reuse.json()).toMatchObject({ code: 'username-in-use' })
+    const successor = 'upgrade-space-successor'
+    const replacement = await create(successor)
     expect(replacement).not.toBe(first)
     await enter(
+      successor,
       replacement,
       'REPLACEMENT_SPACE_READY',
       "test ! -e upgrade-space.txt && printf replacement > upgrade-space.txt && printf 'REPLACEMENT_%s' 'SPACE_READY'",
@@ -182,7 +197,11 @@ it('upgrades the installed formal previous release to this build and preserves a
         globalDeploymentStatus: deployment.state,
         deploymentRestarted: true,
         newSpaceDirectory: true,
-        sameNameIsolated: true,
+        retiredUsernameRejected: true,
+        replacementSpaceIsolated: true,
+        existingPasswordAccountsPreserved: true,
+        memberSpaceAndGroupPreserved: true,
+        schemas,
       }) + '\n',
       { mode: 0o600 },
     )

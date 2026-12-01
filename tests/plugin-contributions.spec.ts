@@ -25,7 +25,7 @@ it('prechecks npm and uploaded contributions privately and only selects the appr
     dependencies: {},
   }
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => rows,
       save: async row => {
@@ -169,7 +169,9 @@ it('keeps plugin paths private, isolates same-name skill records and retains a c
     collect: async () => {},
     newId: () => String(++id),
   }
-  const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }),
+  }
   let failPublication = true
   const service = new MemberContributions(accounts, store, artifacts, library, { now: () => 1 }, undefined, undefined, plugins, undefined, async () => {
     if (failPublication) throw Error('publication failed')
@@ -197,7 +199,18 @@ it('keeps plugin paths private, isolates same-name skill records and retains a c
 })
 
 it('redacts contributed metadata in the library and market after a compatibility rebuild reads the immutable original', async () => {
-  const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
+  const actor = {
+    username: 'admin',
+    spaceId: 'a',
+    sessionEpoch: 0,
+    admin: true,
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    groupId: 'admins',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const original = {
     packageName: 'contributed',
     version: '1.0.0',
@@ -245,7 +258,9 @@ it('redacts contributed metadata in the library and market after a compatibility
 
 it('round-trips declared environment references through the public adoption draft while hiding credential literals', async () => {
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 }
-  const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }),
+  }
   const artifact = {
     candidate: { packageName: 'search', version: '1.0.0' },
     prepared: {

@@ -62,18 +62,30 @@ export function createExecutionGateway(
         if (member) await execution.recordRefusal(member, metadata)
         throw error
       }
-      await authorization.register(request.headers['x-api-key'], (current, onAbort) => {
-        if (current !== username) throw new CommunityModelAccessError('forbidden')
-        controller.signal.throwIfAborted()
-        if (request.socket.destroyed) throw new Error('Execution connection closed')
-        onAbort(() => {
-          controller.abort()
-          connections.untrack(request.socket)
-          request.socket.destroy()
-        })
-        connections.track(current, request.socket)
-      })
-      controller.signal.throwIfAborted()
+      const register = async () => {
+        try {
+          await authorization.register(
+            request.headers['x-api-key'],
+            (current, onAbort) => {
+              if (current !== username) throw new CommunityModelAccessError('forbidden')
+              controller.signal.throwIfAborted()
+              if (request.socket.destroyed) throw new Error('Execution connection closed')
+              onAbort(() => {
+                controller.abort()
+                connections.untrack(request.socket)
+                request.socket.destroy()
+              })
+              connections.track(current, request.socket)
+            },
+            current => {
+              if (member && member.groupId !== current.groupId) throw new CommunityModelAccessError('forbidden')
+            },
+          )
+        } catch (error) {
+          if (error instanceof CommunityModelAccessError) throw new ExecutionFailure('unauthorized')
+          throw error
+        }
+      }
       const exit = await execution.execute(
         { username: username!, ...metadata, cwd: input.cwd as string, stdin: Buffer.from(input.stdin as string, 'base64') },
         async event => {
@@ -81,6 +93,7 @@ export function createExecutionGateway(
         },
         controller.signal,
         member,
+        register,
       )
       await send({ exit }, true)
     } catch (error) {

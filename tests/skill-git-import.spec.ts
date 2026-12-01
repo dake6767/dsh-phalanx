@@ -23,7 +23,7 @@ it('stores Git provenance and reviews changed, added and removed skills without 
       source: { ...source, path: name, commit: String(version).repeat(40), contentHash: `${name}-${version}` },
     }))
   const service = new SkillLibrary(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     asyncSkillFacts({
       list: async () => [...rows.values()],
       save: row => {

@@ -192,7 +192,7 @@ test('requests the selected registry during real preparation and lets explicit n
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 }
   let selection: import('../src/domain/download-source.js').DownloadSourceSelection = { preset: 'official', overrides: { npm: first.url } }
   const sources = new DownloadSources(
-    { get: async () => ({ ...actor, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, hasLocalPassword: true, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       get: () => ({ ...selection, saved: true }),
       save: async value => {

@@ -137,6 +137,7 @@ it('uses a member and backend scoped bearer and applies changes only to new requ
     groupId: 'g',
     disabled: false,
     admin: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

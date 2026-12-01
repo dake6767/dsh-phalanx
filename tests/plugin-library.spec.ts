@@ -29,7 +29,7 @@ it('recovers old display resources from installed preparations without repeatedl
   const recovered: string[] = []
   let failedRead = false
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [...rows.values()],
       save: async row => void rows.set(row.packageName, row),
@@ -88,7 +88,7 @@ it('keeps an in-progress settings write and the metadata backfill on the same pl
     release = resolve
   })
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async next => {
@@ -135,7 +135,7 @@ it('adds a fixed npm version once, exposes progress and publishes only the prepa
   })
   let calls = 0
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [...rows.values()],
       remove: async (name: string) => {
@@ -203,7 +203,7 @@ it('retains failed additions for explicit retry and rechecks the admitted admini
       rows.set(row.packageName, row)
     },
   }
-  const accounts = { get: async () => ({ ...actor, admin, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) }
+  const accounts = { get: async () => ({ ...actor, admin, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) }
   const service = new PluginLibrary(accounts, store, {
     prepare: async () => {
       attempts++
@@ -246,7 +246,7 @@ it('waits for cancellation before shutdown and never exposes a stopped job as av
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
   let cancelled = false
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => (row ? [row] : []),
       remove: async () => {
@@ -282,7 +282,7 @@ it('rejects non-registry dependencies even when a peer repeats the same package 
   let row: LibraryPlugin | undefined
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => (row ? [row] : []),
       remove: async () => {
@@ -324,7 +324,7 @@ it('waits for every preparation to settle even when recording another failure is
     finishCleanup = resolve
   })
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [...rows.values()],
       remove: async (name: string) => {
@@ -368,7 +368,7 @@ it('adds uploaded packages idempotently by content and rejects changed bytes at 
   let integrity = 'sha512-original'
   let calls = 0
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [...rows.values()],
       remove: async (name: string) => {
@@ -482,7 +482,7 @@ it('prechecks a replacement without changing the current version and confirms fr
   let members = 2
   let revoked = false
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => (row ? [row] : []),
       save: async next => {
@@ -558,7 +558,7 @@ it('prepares a private uploaded replacement while retaining both archive referen
   }
   let retained: readonly string[] = []
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async value => {
@@ -610,7 +610,9 @@ it('uses one transaction boundary for plugin removal and leaves the visible row 
       row = undefined
     },
   }
-  const accounts = { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }),
+  }
   let fail = true,
     transactions = 0
   const service = new PluginLibrary(
@@ -664,7 +666,7 @@ it('rejects changed bytes for failed, candidate and previously selected upload v
   let integrity = 'sha512-changed'
   let discarded = 0
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async value => {
@@ -721,7 +723,7 @@ it.each(['add', 'replace'] as const)('serializes concurrent %s calls for one pac
     release = resolve
   })
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [...rows.values()],
       save: async row => {

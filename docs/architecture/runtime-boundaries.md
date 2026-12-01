@@ -203,8 +203,11 @@ retired usernames plus stable opaque space identities and persisted directory ma
 and rechecks the admitted actor’s role and session epoch before execution.
 The store protects the last enabled administrator inside a write transaction, with a shared transaction advisory lock serializing account and group mutations across database connections.
 Stopping failures keep the target account disabled and visible for retry; deletion
-retires the space only after confirmed termination and leaves its directory intact. Reused
-usernames receive a new space, session binding and model access token. Account storage retains durable directory mappings and optional email. Sessions bind cookies
+retires the space only after confirmed termination and leaves its directory intact. All account
+creation paths reserve retired usernames. Trusted composition can provision members with an
+optional password and email, and subscribe to committed account creations. The public account
+record exposes `hasLocalPassword`. Setting the first local password advances the session epoch.
+Trusted sign-in and local password sign-in share the session issuer. Sessions bind cookies
 to both username and space ID. Directed member sign-in fixes the username and space, requires the target password even for a remembered account, and enters its DSH regardless of administrator role. The original valid administrator token is retained, including when its remembered-list entry was missing; both identities count against the ten-account limit before cookies change.
 
 ## Plugin library, delivery and access
@@ -351,9 +354,39 @@ WebServer index tap to make manifest requests carry credentials, and the officia
 `--public-url` seam for the browser origin and mount, while the readiness token
 exchange and shared model gateway use private loopback listeners. A displayed
 HTTPS URL never changes those private transports into public model endpoints.
-Public account facts and community management DTOs exclude credentials and private state. The community entry is the sole product composition. Deployment configuration retains
-`DSH_PHALANX_REGISTRATION_ENABLED`, defaulting to `false`. Open registration is unsupported: `true` is rejected during configuration validation and public registration
-URLs remain closed.
+Public account facts and community management DTOs exclude credentials and private state. The default entry keeps `/register` and `/signup` closed. Deployment configuration retains
+`DSH_PHALANX_REGISTRATION_ENABLED` with its required value of `false`.
+
+`createCommunityApplication` and `createSupervisedCommunityApplication` accept fixed composition options.
+The `compose` factory receives the initialized database query and transaction functions, envelope encryption,
+public origin, account provisioning and governance, group and capability reads, and the common session issuer.
+Setup may await the database. Register lifecycle hooks and exact HTTP routes before the factory returns.
+Hooks start in registration order and stop in reverse, including cleanup of a partially started hook.
+Handlers receive the platform locale and a cancellation signal. Shutdown drains handlers before stopping hooks and closing storage.
+
+Public, member and administrator routes live under `/extensions/public/`, `/extensions/member/` and
+`/extensions/admin/`. Each declaration binds a single method and path. Protected handlers receive a current
+account. Administrative handlers also require its current administrator role. A public `GET` can set
+`allowExternalNavigation` to admit an external top-level document navigation. A public route for `/register`
+or `/signup` must also set `takeover` for the exact method. Other requests retain the platform origin checks.
+
+The factory and each starting hook receive the graph lifetime signal. Shutdown aborts it, drains active routes,
+stops hooks in reverse order with database and account operations available, then drains account events.
+
+The factory can also call `registerInterface`. Login entries use localized labels and optional hints. Links may be root-relative or HTTPS.
+POST actions use root-relative paths. The password form remains available on the account chooser. An
+administration page declares a unique key, bilingual label, icon, shell path below `/admin/extensions/` and
+a same-origin view below `/extensions/admin/`. The management session advertises registered pages.
+The account-menu provider receives the current account, locale and cancellation signal and may return
+items asynchronously. Its items have a key, text, a root-relative link and optional detail or tone.
+The native client requests the existing identity URL with a deferred-menu preference and loads contributions separately if advertised.
+A timed-out lookup releases its borrowed extension SQL connections and pauses new calls to its provider until it settles. Shutdown signals cancellation and runs
+extension stop hooks so they can release their resources. Remaining lookups have a bounded grace period.
+
+A distribution may pass `--composition-package` to the existing release packaging command. Its named production
+dependency exports `communityOptions` and performs setup inside `compose`. The build binds this export to the
+installed service and records its schema targets in `build-info.json`. The distribution release policy supplies
+source ranges in that same order. The upgrade system uses the signed manifest to determine backup and restore scope.
 `CommunityMemberInstances` binds administrator operations to the displayed target space and rechecks current authority before stopping, before starting and after startup. The lifecycle atomically refuses conflicting states and removes a newly started carrier if its authorization changed. These operations preserve native configuration and files.
 
 `CommunityInstanceActions` checks the admitted member’s fresh space identity and session epoch and coalesces concurrent restart requests. `/recovery` is served by the platform without entering DSH; its restart exchanges new native cookies only after successful startup. The protected include in `dsh/community-platform-plugin.ts` owns the two native action entries and manifest credential configuration.
@@ -383,7 +416,7 @@ it never removes user files. `OwnedCommunityContainers` owns that carrier invent
 `PostgresContainerHostnames` retains the first hostname for each stable space with an account foreign key.
 Launch adds the stable space label. Rebuild may remember a hostname only when both username and space labels still identify the current account;
 legacy carriers without a space label are removed without adopting their hostname. Offline carrier cleanup needs no database.
-Account deletion cascades the hostname, so a recreated username receives a new machine identity; replacements of the same space retain it.
+Account deletion removes the hostname. A new member receives a new machine identity. Replacing the carrier for an existing space retains its identity.
 Rootless
 identity and launch flags remain owned by `dsh/container.ts`. Container mode uses
 a separate loopback model listener and closes the public model route.

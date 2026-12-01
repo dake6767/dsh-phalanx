@@ -54,7 +54,7 @@ it('saves validated plugin declarations and preserves them across prepared repla
     return []
   }
   const service = new PluginLibrary(
-    { get: async () => ({ ...actor, email: '', groupId: 'admin', admin: true, disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, hasLocalPassword: true, email: '', groupId: 'admin', admin: true, disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async next => {

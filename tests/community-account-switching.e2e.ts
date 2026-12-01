@@ -1,4 +1,5 @@
 // Validation: T2; real credentials: none; controlled browser/process fixtures.
+import type { CommunityAccountContext } from '../src/composition/community-application-options.js'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -200,16 +201,24 @@ it('operates a member from the ordered menu and requires its password before swi
     runtimeFixture,
     `import {existsSync} from 'node:fs'; if (existsSync(${JSON.stringify(failureMarker)}) && !process.argv.includes('--dump-config')) process.exit(1); await import(${JSON.stringify(new URL('./fixtures/runtime.mjs', import.meta.url).href)});`,
   )
-  app = createCommunityApplication({
-    listen: { host: '127.0.0.1', port: 0 },
-    sessionSecret: 'member-menu-fixture-secret-32-bytes',
-    runtime: {
-      command: process.execPath,
-      args: [runtimeFixture],
-      dataRoot: root,
-      defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'http://127.0.0.1:1' } },
+  let accountServices!: CommunityAccountContext
+  app = createCommunityApplication(
+    {
+      listen: { host: '127.0.0.1', port: 0 },
+      sessionSecret: 'member-menu-fixture-secret-32-bytes',
+      runtime: {
+        command: process.execPath,
+        args: [runtimeFixture],
+        dataRoot: root,
+        defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'http://127.0.0.1:1' } },
+      },
     },
-  })
+    {
+      compose(context) {
+        accountServices = context
+      },
+    },
+  )
   const origin = await app.start()
   browser = await chromium.launch({ headless: true })
   const context = await browser.newContext({ locale: 'en' }),
@@ -250,7 +259,56 @@ it('operates a member from the ordered menu and requires its password before swi
   const menu = async () => {
     await page.getByRole('button', { name: 'More actions for member', exact: true }).click()
   }
+  const guest = await accountServices.provisionMember({ username: 'external-member' })
   await page.goto(origin + '/admin')
+  const guestRow = page.getByRole('row').filter({ hasText: 'external-member' })
+  await guestRow.getByText('No local password', { exact: true }).waitFor()
+  await guestRow.getByRole('button', { name: 'Edit external-member' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit account: external-member' })
+  await edit.getByText('No local password', { exact: true }).waitFor()
+  await edit.getByRole('button', { name: 'Cancel' }).click()
+  await guestRow.getByRole('button', { name: 'More actions for external-member' }).click()
+  expect(await page.getByRole('menuitem', { name: 'Switch to this member’s DSH' }).count()).toBe(0)
+  const groupResponse = await context.request.post(origin + '/admin/api/groups', { headers: { origin }, data: { action: 'create', name: 'Guest group' } })
+  expect(groupResponse.ok()).toBe(true)
+  const group = (await groupResponse.json()).find((row: { name: string }) => row.name === 'Guest group')
+  for (const update of [
+    { action: 'set-disabled', disabled: true },
+    { action: 'set-disabled', disabled: false },
+    { action: 'set-email', email: 'guest@example.test', groupId: group.id },
+    { action: 'set-admin', admin: true },
+    { action: 'set-admin', admin: false, groupId: group.id },
+  ])
+    expect((await action(guest.username, update)).status()).toBe(200)
+  const current = async () =>
+    (await (await context.request.get(origin + '/admin/api/accounts')).json()).items.find((row: { username: string }) => row.username === guest.username)
+  expect(await current()).toMatchObject({
+    spaceId: guest.spaceId,
+    hasLocalPassword: false,
+    email: 'guest@example.test',
+    groupId: group.id,
+    disabled: false,
+    admin: false,
+  })
+  await page.getByRole('menuitem', { name: 'Set local password for external-member' }).click()
+  const set = page.getByRole('dialog', { name: 'Set local password: external-member' })
+  await set.getByLabel('New password').fill('first-password')
+  await set.getByRole('button', { name: 'Confirm action' }).click()
+  await set.waitFor({ state: 'detached' })
+  expect(await current()).toMatchObject({ hasLocalPassword: true })
+  const firstLogin = await browser.newContext()
+  expect(
+    (
+      await firstLogin.request.post(origin + '/login', { headers: { origin }, form: { username: guest.username, password: 'first-password' }, maxRedirects: 0 })
+    ).status(),
+  ).toBe(303)
+  await firstLogin.close()
+  await guestRow.getByRole('button', { name: 'More actions for external-member' }).click()
+  await page.getByRole('menuitem', { name: 'Switch to this member’s DSH' }).waitFor()
+  await page.keyboard.press('Escape')
+  const removed = await accountServices.provisionMember({ username: 'removed-member' })
+  expect((await action(removed.username, { action: 'delete' })).status()).toBe(200)
+  await expect(accountServices.provisionMember({ username: removed.username })).rejects.toMatchObject({ code: 'username-in-use' })
   await menu()
   const labels = await page.getByRole('menuitem').allTextContents()
   expect(labels[0]).toBe('Switch to this member’s DSH')

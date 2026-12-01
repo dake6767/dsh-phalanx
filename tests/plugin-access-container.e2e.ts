@@ -29,7 +29,7 @@ import { PostgresPluginAccessStore } from '../src/adapters/postgres-plugin-acces
 import { PostgresSessionKey } from '../src/adapters/postgres-session-key.js'
 import { MEMBER_PLUGIN_ARCHIVE_DIRECTORY } from '../src/dsh/native-plugin-replacement.js'
 import { withSuiteCatalogContentHash } from '../src/domain/suite-catalog-document.js'
-import type { CatalogPluginServiceSlot } from '../src/domain/suite-service-slots.js'
+import { label, slots } from './fixtures/native-plugin-service-slots.js'
 import type { CommunityRuntimeConfig } from '../src/domain/community-config.js'
 import type { CommunityUserInstance } from '../src/ports/community-runtime.js'
 import { documentSuiteCatalogFixture } from './fixtures/suite-catalog-server.js'
@@ -244,59 +244,8 @@ it.skipIf(!runtimeSettings.containerImage)(
 const packageName = 'qiaomu-cover-design-dsh'
 const packageVersion = '0.1.7'
 const integrity = 'sha512-qMd7QAdYpDFYax0iGGmQ5OxTXF/KaTV+6fH9QhRgkYK/J4lK9j3/OFkXdSZubY+TRLF0JamZRLRCE8gXI8OpoA=='
-const label = { en: 'Gateway fixture', 'zh-CN': '网关夹具' }
 const imageUrl = 'https://127.0.0.1:49993/result.png'
 const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQIW2NgAAIAAAUAAWMrDaUAAAAASUVORK5CYII='
-const backend = (id: string, protocol: CatalogPluginServiceSlot['backends'][number]['protocol'], mode: string) =>
-  ({
-    id,
-    label,
-    protocol,
-    mode,
-    upstream: { endpoint: 'endpoint', key: 'key', model: 'model' },
-    fields: [
-      { name: 'endpoint', type: 'url', required: true },
-      { name: 'key', type: 'secret', required: true },
-      { name: 'model', type: 'text', required: true },
-    ],
-  }) as const
-const slots: CatalogPluginServiceSlot[] = [
-  {
-    id: 'chat',
-    label,
-    binding: {
-      kind: 'revisioned-rpc',
-      service: 'qiaomuCoverDesign',
-      active: ['settings', 'ai'],
-      selection: ['settings', 'ai', 'chatId'],
-      profiles: ['settings', 'ai', 'chats'],
-      idKey: 'id',
-      snapshotKey: 'snap',
-      maxProfiles: 100,
-      fields: { endpoint: 'baseUrl', key: 'apiKey', model: 'model', mode: 'protocol' },
-      empty: { preset: 'openai', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', apiKey: '' },
-    },
-    backends: [{ ...backend('openai', 'openai-chat', 'openai'), profile: { preset: 'custom' } }],
-  },
-  {
-    id: 'image',
-    label,
-    binding: {
-      kind: 'revisioned-rpc',
-      service: 'qiaomuCoverDesign',
-      active: ['settings', 'ai'],
-      selection: ['settings', 'ai', 'imageId'],
-      profiles: ['settings', 'ai', 'images'],
-      idKey: 'id',
-      snapshotKey: 'snap',
-      maxProfiles: 100,
-      fields: { endpoint: 'imageBaseUrl', key: 'imageKey', model: 'imageModel', mode: 'imageEngine', enabled: 'imageOn' },
-      empty: { imageEngine: 'api', imageBaseUrl: '', imageKey: '', imageModel: 'gpt-image-1', imageOn: false },
-    },
-    backends: [backend('openai', 'openai-image', 'api'), backend('seedream', 'seedream-image', 'ark')],
-  },
-]
-
 async function verifyNativePluginServiceGateway() {
   assertPinnedDshRevision(runtimeSettings)
   const installed = process.env.DSH_PHALANX_INSTALL_ROOT
@@ -408,7 +357,23 @@ async function verifyNativePluginServiceGateway() {
     network: { hostPublicAddresses: (process.env.DSH_PHALANX_E2E_HOST_PUBLIC_ADDRESSES ?? '').split(',').filter(Boolean) },
   })
   await seedTestSecrets({ ...config, modelGateway: { upstreamApiKey: 'fictional-default-model-key' } }, installed)
+  let allowChat = true
+  const chatResults: import('../src/domain/usage-record.js').UsageResult[] = []
   const app = createCommunityApplication(config, {
+    usageDecision: {
+      async admit(member, capability) {
+        if (member.username !== 'member' || capability.kind !== 'plugin-upstream' || capability.id !== packageName || capability.operation !== 'chat')
+          return { allowed: true }
+        return allowChat
+          ? {
+              allowed: true,
+              finish: result => {
+                chatResults.push(result)
+              },
+            }
+          : { allowed: false }
+      },
+    },
     suiteCatalog: { address: fixture.address, trustedKeys: fixture.trustedKeys },
     pluginManager: manager => ({
       list: manager.list.bind(manager),
@@ -673,6 +638,22 @@ export function apply(ctx) {
   const chat = await call('chat', 'openai', { messages: [{ role: 'user', content: 'ping' }] })
   expect(chat.status).toBe(200)
   expect(json(chat)).toEqual({ choices: [{ message: { content: 'CHAT_READY' } }] })
+  await expect.poll(() => chatResults).toEqual([{ outcome: 'succeeded', httpStatus: 200 }])
+  allowChat = false
+  const refused = await call('chat', 'openai', { messages: [{ role: 'user', content: 'ping' }] })
+  expect(refused.status).toBe(403)
+  expect(json(refused)).toEqual({ error: { message: 'This use is not allowed' } })
+  const denied = await api('usage-records?outcome=denied&username=member')
+  expect(denied.items).toContainEqual(
+    expect.objectContaining({
+      capability: { kind: 'plugin-upstream', id: packageName, operation: 'chat' },
+      reason: 'policy',
+      httpStatus: 403,
+    }),
+  )
+  expect(chatResults).toHaveLength(1)
+  expect(observed).toHaveLength(1)
+  allowChat = true
   const base64 = await call('image', 'openai', { prompt: 'draw', n: 1, size: '1024x1024' })
   expect(json(base64)).toEqual({ data: [{ b64_json: image }] })
   await configure({ action: 'enable', slot: 'image', backend: 'seedream' })

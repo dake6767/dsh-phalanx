@@ -3,7 +3,7 @@ import { CommunitySystemUpdate } from '../src/use-cases/community-system-update.
 
 it('requires fresh administrator identity before reading system update status or logs', async () => {
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-  let account = { ...actor, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, hasLocalPassword: true, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
   const calls: string[] = []
   const status = { currentVersion: 'v0.1.2', runningVersion: 'v0.1.2', operation: null, events: [] }
   const service = new CommunitySystemUpdate(
@@ -39,7 +39,7 @@ it('requires fresh administrator identity before reading system update status or
 
 it('selects verified release identities and requires explicit interruption consent without waiting for activity', async () => {
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-  const account = { ...actor, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, hasLocalPassword: true, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
   const operation = {
     id: '11111111-1111-4111-8111-111111111111',
     phase: 'prepared' as const,

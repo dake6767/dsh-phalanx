@@ -18,7 +18,18 @@ it('keeps immutable maintainer choices separate from grants and blocks local-cop
     dependencies: {},
     bundlePatch: '[]',
   }
-  const a = { username: 'a', groupId: 'g', disabled: false, admin: false, email: '', spaceId: 'a-space', sessionEpoch: 0, createdAt: 0, updatedAt: 0 },
+  const a = {
+      username: 'a',
+      groupId: 'g',
+      disabled: false,
+      admin: false,
+      hasLocalPassword: true,
+      email: '',
+      spaceId: 'a-space',
+      sessionEpoch: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    },
     b = { ...a, username: 'b', spaceId: 'b-space' }
   let starting = false,
     runningLocal = false,
@@ -166,6 +177,7 @@ it('retains both maintainer local-copy preferences when choices arrive together'
     admin: false,
     disabled: false,
     groupId: 'members',
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

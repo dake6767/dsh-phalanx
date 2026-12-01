@@ -82,7 +82,7 @@ it('rolls back the shared revision, override and residency together when COMMIT 
   }
 })
 
-it('invalidates an old global form when any account is deleted and starts a recreated space without old settings', async () => {
+it('invalidates an old global form when any account is deleted and starts a new member space without old settings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'resource-cascade-'))
   const database = await openTestDatabase(root)
   const accounts = new PostgresCommunityAccountStore(database)
@@ -98,7 +98,7 @@ it('invalidates an old global form when any account is deleted and starts a recr
     const member = await accounts.create({ username: 'member', password: 'fixture-password', email: '' })
     await store.saveMember(1, member.spaceId, { cpus: 2, memoryMiB: 2048, pids: 256 }, true)
     await accounts.delete('member')
-    const replacement = await accounts.create({ username: 'member', password: 'replacement-password', email: '' })
+    const replacement = await accounts.create({ username: 'successor', password: 'replacement-password', email: '' })
     expect(replacement.spaceId).not.toBe(member.spaceId)
     expect(await store.read()).toEqual({ revision: 3, defaults: UNLIMITED_INSTANCE_RESOURCES, idleSeconds: 1800, overrides: {}, residents: {} })
     await expect(store.saveMember(3, member.spaceId, UNLIMITED_INSTANCE_RESOURCES, true)).rejects.toMatchObject({

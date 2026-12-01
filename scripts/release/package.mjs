@@ -1,17 +1,21 @@
 import { mkdir, readFile, rm, writeFile, chmod, cp, access } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { bindPackagedComposition } from './composition.mjs'
 import { sha256, assetNamesFor } from './integrity.mjs'
 import { packageExecutor, executorSources } from '../install/executor-package.mjs'
 import { run } from './process.mjs'
 
-const developmentArm64 = process.argv.includes('--dev-arm64')
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { 'dev-arm64': { type: 'boolean' }, 'composition-package': { type: 'string' } } })
+if (positionals.length !== 1) throw Error('Supply the package output directory')
+const developmentArm64 = values['dev-arm64']
 const architecture = developmentArm64 ? 'arm64' : 'amd64'
 if (process.platform !== 'linux' || process.arch !== (developmentArm64 ? 'arm64' : 'x64'))
   throw new Error('Build on the native target Linux architecture; arm64 requires --dev-arm64')
 const platform = `linux/${architecture}`
 const assetNames = assetNamesFor(platform)
-const output = resolve(process.argv[2])
+const output = resolve(positionals[0])
 const stage = join(output, 'platform')
 const versions = JSON.parse(await readFile('runtime-versions.json', 'utf8'))
 const nodeArchiveInput = developmentArm64 ? versions.nodeLinuxArm64 : versions.nodeLinuxAmd64
@@ -38,8 +42,9 @@ if (sha256(await readFile(nodeArchive)) !== nodeArchiveInput.sha256) throw new E
 await mkdir(join(stage, 'node'))
 run('tar', ['-xJf', nodeArchive, '--strip-components=1', '-C', join(stage, 'node')])
 await rm(nodeArchive)
-const { PLATFORM_SCHEMAS, registeredSchemas } = await import(pathToFileURL(join(stage, 'dist/adapters/platform-schema-registry.js')).href)
-const schemas = registeredSchemas(PLATFORM_SCHEMAS).map(schema => ({ name: schema.name, target: schema.migrations.at(-1).version }))
+const composition = await bindPackagedComposition(stage, values['composition-package'])
+const { communitySchemaInventory } = await import(pathToFileURL(join(stage, 'dist/adapters/community-schemas.js')).href)
+const schemas = communitySchemaInventory(composition.schemas)
 await writeFile(join(stage, 'build-info.json'), JSON.stringify({ commit, platform, versions, schemas }, null, 2) + '\n')
 await writeFile(
   join(stage, 'start'),

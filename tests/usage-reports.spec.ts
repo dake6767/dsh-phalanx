@@ -22,6 +22,7 @@ it('authenticates skill reports again after reading the bounded body and stamps 
     disabled: false,
     admin: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -40,7 +41,7 @@ it('authenticates skill reports again after reading the bounded body and stamps 
     { now: () => now },
     { get: async () => account },
     {
-      allow() {
+      admit() {
         throw Error('Reports cannot request admission')
       },
     },

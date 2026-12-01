@@ -6,7 +6,7 @@ import type { MemberNativePluginManagerPort } from '../src/ports/member-native-p
 
 it.each([false, true])('installs retained bytes and removes the native copy independently of the shelf (defaults: %s)', async withDefaults => {
   const actor = { username: 'alice', spaceId: 'alice-space', sessionEpoch: 1 }
-  const account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', email: '', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const installDefaults = { main: { hint: 'sample' } }
   const plugin = {
     packageName: 'sample',
@@ -67,7 +67,9 @@ it('rechecks member identity and checked artifact after asynchronous native inve
   const actor = { username: 'alice', spaceId: 'space', sessionEpoch: 1 }
   let disabled = false,
     integrity = 'sha512-original'
-  const accounts = { get: async () => ({ ...actor, admin: false, disabled, groupId: 'ordinary', email: '', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: false, disabled, groupId: 'ordinary', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+  }
   const library = {
     list: async () => {
       const plugin = {

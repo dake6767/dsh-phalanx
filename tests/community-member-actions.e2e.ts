@@ -305,7 +305,7 @@ it('logs out without cancelling a running task and recovers its own failed resta
     }
     injected++
     const failed = platformPluginClient.replace("const React=require('react');", "throw new Error('Fixture platform client unavailable');")
-    await route.fulfill({ status: response.status(), body: body.replace(platformPluginClient, failed), contentType: 'application/javascript' })
+    await route.fulfill({ status: response.status(), body: body.replace(platformPluginClient, () => failed), contentType: 'application/javascript' })
   })
   await signInCommunity(degraded, origin, 'alice', 'password')
   await degraded.locator('[data-composer-input]').waitFor({ timeout: 30_000 })

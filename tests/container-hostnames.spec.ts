@@ -7,7 +7,7 @@ import { PostgresCommunityAccountStore } from '../src/adapters/postgres-communit
 import { cleanupOwned } from './fixtures/owned-cleanup.js'
 import { openTestDatabase } from './support/community-application.js'
 
-it('keeps the first hostname across concurrent writers and reopen while isolating recreated spaces', async () => {
+it('keeps the first hostname across concurrent writers and reopen and gives a new member a distinct hostname', async () => {
   const root = await mkdtemp(join(tmpdir(), 'container-hostnames-'))
   const database = await openTestDatabase(root)
   try {
@@ -23,7 +23,7 @@ it('keeps the first hostname across concurrent writers and reopen while isolatin
     expect(await first.remember(owner, 'later-observation')).toBe(saved)
     expect(await first.remember({ ...owner, username: 'bob' }, 'wrong-owner')).toBeUndefined()
     await accounts.delete('alice')
-    const replacement = await accounts.create({ username: 'alice', password: 'replacement-password', email: '' })
+    const replacement = await accounts.create({ username: 'successor', password: 'replacement-password', email: '' })
     expect(replacement.spaceId).not.toBe(owner.spaceId)
     expect(await first.remember(owner, saved)).toBeUndefined()
     await expect(first.get(owner)).rejects.toThrow('space')

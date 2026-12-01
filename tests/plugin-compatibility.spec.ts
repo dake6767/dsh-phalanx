@@ -1,18 +1,22 @@
 import { expect, it } from 'vitest'
+import { pluginCompatibilityPredecessors } from '../src/adapters/runtime-revision.js'
 import { PluginCompatibility } from '../src/use-cases/plugin-compatibility.js'
 import { PluginLibrary } from '../src/use-cases/plugin-library.js'
 import { PluginPreparationError, type LibraryPlugin, type PreparedPlugin } from '../src/domain/plugin-library.js'
 
+const revision = '9c2670d3bce5275e0d1610272958121af87787bb'
+const target = `0.1.45/${revision}`
+
 it.each([
-  ['previous', false],
-  ['older', true],
+  ['0.1.44', false],
+  ['0.1.39', true],
 ] as const)('carries forward a verified %s preparation with equivalent checks', async (version, failedCandidate) => {
   const current: PreparedPlugin = {
     packageName: 'plugin',
     version: '1.0.0',
     artifact: 'artifacts/existing',
     integrity: 'existing-integrity',
-    runtimeRevision: 'same-runtime',
+    runtimeRevision: revision,
     title: 'Plugin',
     description: '',
     bundlePatch: '[]',
@@ -22,7 +26,7 @@ it.each([
     packageName: current.packageName,
     version: current.version,
     source: { kind: 'npm' },
-    checkedFor: `${version}/same-runtime`,
+    checkedFor: `${version}/${revision}`,
     stage: 'available',
     current,
     published: true,
@@ -41,12 +45,20 @@ it.each([
         throw new Error('The verified artifact must be reused')
       },
     },
-    'current/same-runtime',
-    ['older/same-runtime', 'previous/same-runtime'],
+    target,
+    pluginCompatibilityPredecessors(target),
   )
   await compatibility.recover()
-  expect(row).toMatchObject({ current, checkedFor: 'current/same-runtime', stage: 'available', published: true })
+  expect(row).toMatchObject({ current, checkedFor: target, stage: 'available', published: true })
   if (failedCandidate) expect(row.replacement).toMatchObject({ stage: 'failed', prepared: null })
+})
+
+it('limits verified preparations to their reviewed platform and runtime pairs', () => {
+  expect(pluginCompatibilityPredecessors(`0.1.44/${revision}`)).toContain(`0.1.43/${revision}`)
+  expect(pluginCompatibilityPredecessors(`0.1.44/${revision}`)).not.toContain(`0.1.44/${revision}`)
+  expect(pluginCompatibilityPredecessors(`0.1.46/${revision}`)).toEqual([])
+  expect(pluginCompatibilityPredecessors('0.1.45/' + '0'.repeat(40))).toEqual([])
+  expect(pluginCompatibilityPredecessors(target + '/extra')).toEqual([])
 })
 
 it('rechecks retained bytes once per platform/runtime upgrade, isolates failures, and restores publication on compatible replacement', async () => {
@@ -114,7 +126,7 @@ it('rechecks retained bytes once per platform/runtime upgrade, isolates failures
   expect(calls).toHaveLength(2)
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     store,
     preparer,
     undefined,
@@ -297,7 +309,7 @@ it('preserves cancellation of automatic publication during retry progress and co
   })
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async value => {

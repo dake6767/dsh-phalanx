@@ -7,6 +7,7 @@ import { Pool } from 'pg'
 import { expect, it } from 'vitest'
 import { readBootstrapCredential } from '../src/adapters/bootstrap-credential.js'
 import { FilePlatformDatabaseConfig } from '../src/adapters/platform-database-config.js'
+import { checkDatabaseSwitch, switchPlatformDatabase } from '../src/adapters/platform-database-switch.js'
 import { PostgresCatalogInstalls, PostgresCatalogRequests } from '../src/adapters/postgres-catalog-records.js'
 import { PostgresCommunityModelAccess } from '../src/adapters/postgres-community-model-access.js'
 import { PostgresSystemStatus } from '../src/adapters/postgres-system-status.js'
@@ -270,3 +271,56 @@ it('switches both ways without changing source facts, member sessions, tokens, i
     await removeCommunityFixture(root)
   }
 }, 30000)
+
+it('keeps a deployment on its original database when the core table transfer cannot carry a registered schema', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'platform-composed-switch-'))
+  const data = join(root, 'data'),
+    marker = join(root, 'maintenance')
+  await mkdir(data)
+  const configFile = testDatabaseConfigFile(data)
+  const source = FilePlatformDatabaseConfig.open(configFile, data).connection
+  FilePlatformDatabaseConfig.select(configFile, data, source, 'builtin')
+  await copyFile(configFile, join(dirname(configFile), 'builtin-database.json'))
+  const destination = postgresConnection()
+  const connectionFile = join(dirname(configFile), 'database-target.json')
+  await writeFile(connectionFile, JSON.stringify(destination), { mode: 0o600 })
+  const schemas = [{ name: 'switch_notes', migrations: [{ version: 1, name: 'notes', sql: 'CREATE TABLE switch_notes.notes(value text)' }] }]
+  const app = createCommunityApplication(
+    {
+      listen: { host: '127.0.0.1', port: 0 },
+      platformDatabaseConfigFile: configFile,
+      maintenanceFile: marker,
+      runtime: {
+        command: process.execPath,
+        args: [],
+        dataRoot: data,
+        defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'http://127.0.0.1:1' } },
+      },
+    },
+    {
+      schemas,
+      compose: async ctx => {
+        await ctx.database.query("INSERT INTO switch_notes.notes VALUES ('saved')")
+      },
+    },
+  )
+  const sourcePool = new Pool({ ...source, user: source.username }),
+    targetPool = new Pool({ ...destination, user: destination.username })
+  try {
+    await app.start()
+    await app.stop()
+    const original = await readFile(configFile)
+    await expect(checkDatabaseSwitch(configFile, data, 'external', connectionFile, schemas)).rejects.toThrow('registered schemas')
+    await expect(switchPlatformDatabase(configFile, data, marker, 'external', connectionFile, undefined, schemas)).rejects.toThrow('registered schemas')
+    expect(await readFile(configFile)).toEqual(original)
+    await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await sourcePool.query('TABLE switch_notes.notes')).rows).toEqual([{ value: 'saved' }])
+    expect((await targetPool.query("SELECT to_regnamespace('dsh_phalanx') AS core, to_regnamespace('switch_notes') AS notes")).rows).toEqual([
+      { core: null, notes: null },
+    ])
+  } finally {
+    await app.stop()
+    await Promise.all([sourcePool.end(), targetPool.end()])
+    await removeCommunityFixture(root)
+  }
+})

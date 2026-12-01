@@ -45,12 +45,13 @@ it('forwards a Messages response unchanged and aggregates only usage under the p
     disabled: username === 'member' && disabled,
     admin: username === 'admin',
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
   })
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 },
-    usage = new UsagePolicy(store, { now: () => now }, { get: account }, { allow: () => allowed })
+    usage = new UsagePolicy(store, { now: () => now }, { get: account }, { admit: () => ({ allowed: allowed }) })
   const payload = JSON.stringify({
     type: 'message',
     model: 'upstream-name',
@@ -315,6 +316,7 @@ it('preserves forwarded bytes and known counters through malformed, bounded, fai
     disabled: false,
     admin: username === 'admin',
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

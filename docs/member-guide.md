@@ -72,7 +72,7 @@ page: management for administrators, DSH for members.
 
 Each login still lasts twelve hours. Switching does not renew it. Expired or
 revoked sessions require a password again; disabled or deleted accounts are
-unavailable. Recreating a deleted username does not reconnect its old entry.
+unavailable. Deleted usernames remain reserved.
 The list belongs to this browser and does not synchronize across devices.
 
 One browser has one current account. After a switch, other open tabs display

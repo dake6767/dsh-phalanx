@@ -470,7 +470,7 @@ it('renders the platform market with native DSH controls, theme and locale while
               : "function MarketPanel(){throw new Error('Fixture module render');",
           )
           injected++
-          await route.fulfill({ response, body: body.replace(platformPluginClient, failed) })
+          await route.fulfill({ response, body: body.replace(platformPluginClient, () => failed) })
         })
       try {
         await signInCommunity(degraded, origin, 'member', 'password')
@@ -523,7 +523,7 @@ it('renders the platform market with native DSH controls, theme and locale while
                 : declaration + "throw new Error('Fixture tab render');",
             )
             injected++
-            await route.fulfill({ response, body: body.replace(platformPluginClient, failed) })
+            await route.fulfill({ response, body: body.replace(platformPluginClient, () => failed) })
           })
         try {
           await signInCommunity(isolatedPage, origin, 'member', 'password')

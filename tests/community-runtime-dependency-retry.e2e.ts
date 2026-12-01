@@ -40,7 +40,7 @@ it('refreshes a queued retry after the previous publication and its first browse
     retryAccepted = false
   // The public owner and browser wire seam use a controlled publisher. No real DSH is required.
   const dependencies = new RuntimeDependencies(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       view: { list: () => [...rows.values()], version: () => JSON.stringify([...rows.values()]) },
       list: async () => [...rows.values()],

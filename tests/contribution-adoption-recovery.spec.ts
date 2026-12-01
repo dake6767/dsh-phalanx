@@ -42,7 +42,9 @@ it('retains preparation approval and idempotent configuration ownership across a
     return store
   }
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  const accounts = { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }),
+  }
   const make = async () => new ExecutionAdministration(accounts, { get: id => ({ id, version: 'v1' }), owns: async () => true }, await open(), async () => {})
   const row = {
     name: 'guide',

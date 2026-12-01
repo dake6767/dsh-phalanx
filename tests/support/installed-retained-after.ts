@@ -77,7 +77,7 @@ export async function assertRetainedUpgradeAfter(input: {
   beforeContributions: Awaited<ReturnType<typeof retainedContributionSnapshot>>
   beforePaused: PausedUpgradeState
   expertReplies: Record<string, boolean>
-  beforeAccounts: unknown
+  beforeAccounts: { items: readonly Record<string, unknown>[] }
   beforeLibrary: readonly CommunityMcpSettings[]
   beforeSelection: unknown
   beforeGrants: { implicit?: boolean } & Record<string, unknown>
@@ -199,7 +199,11 @@ export async function assertRetainedUpgradeAfter(input: {
       return { ...account, instance: originalInstance }
     }),
   }
-  expect(retainedAccounts).toEqual(beforeAccounts)
+  // Both fixture accounts signed in with local passwords before the upgrade.
+  expect(retainedAccounts).toEqual({
+    ...beforeAccounts,
+    items: beforeAccounts.items.map(account => ({ ...account, hasLocalPassword: true })),
+  })
   expect((await get('mcp')).map(retainedMcpSettings)).toEqual(beforeLibrary.map(retainedMcpSettings))
   expect(await get(`groups/${groupId}/mcp`)).toEqual(beforeGrants)
   expect(await (await member.request.get(origin + '/market/api/mcp')).json()).toEqual(beforeSelection)

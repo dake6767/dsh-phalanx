@@ -97,19 +97,30 @@ export class PlatformSessionCodec {
 }
 
 /** Recheck the durable account epoch and disabled flag on every entry request. */
-export async function authenticatedUser(
+export async function authenticatedAccount<T extends CommunityAccountState>(
   request: IncomingMessage,
   sessions: PlatformSessionCodec,
-  accountFor: (userId: string) => Promise<CommunityAccountState | undefined>,
-): Promise<string | undefined> {
+  accountFor: (userId: string) => Promise<T | undefined>,
+): Promise<T | undefined> {
   const cookie = request.headers.cookie
   if (cookie === undefined) return undefined
   const session = sessions.verify(parseCookie(cookie)[PLATFORM_COOKIE])
   if (session === undefined) return undefined
   const account = await accountFor(session.userId)
-  return account === undefined || account.disabled || account.spaceId !== session.spaceId || account.sessionEpoch !== session.sessionEpoch
+  return account === undefined ||
+    account.disabled ||
+    account.username !== session.userId ||
+    account.spaceId !== session.spaceId ||
+    account.sessionEpoch !== session.sessionEpoch
     ? undefined
-    : session.userId
+    : account
+}
+export async function authenticatedUser(
+  request: IncomingMessage,
+  sessions: PlatformSessionCodec,
+  accountFor: (userId: string) => Promise<CommunityAccountState | undefined>,
+): Promise<string | undefined> {
+  return (await authenticatedAccount(request, sessions, accountFor))?.username
 }
 
 /** One entry's account identity and durable revocation checks. */

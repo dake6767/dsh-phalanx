@@ -38,7 +38,18 @@ it('selects compatible prepared plugins only from explicit grants for both group
   }
   const service = new MemberManagedPlugins(
     {
-      get: async () => ({ username: 'member', groupId, disabled, admin: false, email: '', spaceId: 'space', sessionEpoch: 0, createdAt: 0, updatedAt: 0 }),
+      get: async () => ({
+        username: 'member',
+        groupId,
+        disabled,
+        admin: false,
+        hasLocalPassword: true,
+        email: '',
+        spaceId: 'space',
+        sessionEpoch: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      }),
       listGroups: async () => [
         { id: 'ordinary', name: 'Ordinary', kind: 'ordinary', memberCount: 1, isDefault: true },
         { id: 'admin', name: 'Admin', kind: 'admin', memberCount: 1, isDefault: false },
@@ -88,7 +99,18 @@ it('unions shared-credential published selections with grants, deduplicates over
     credential = 'shared-fixture'
   const service = new MemberManagedPlugins(
     {
-      get: async () => ({ username: 'member', groupId: 'g', disabled: false, admin: false, email: '', spaceId, sessionEpoch: 0, createdAt: 0, updatedAt: 0 }),
+      get: async () => ({
+        username: 'member',
+        groupId: 'g',
+        disabled: false,
+        admin: false,
+        hasLocalPassword: true,
+        email: '',
+        spaceId,
+        sessionEpoch: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      }),
       listGroups: async () => [{ id: 'g', name: 'g', kind: 'ordinary', isDefault: true, memberCount: 1 }],
     },
     { list: async () => rows, save: async () => {}, remove: async () => {} },
@@ -151,6 +173,7 @@ it('keeps expert acquisition outside the global layer except for a self-installe
         groupId: 'g',
         disabled: false,
         admin: false,
+        hasLocalPassword: true,
         email: '',
         spaceId: 'space',
         sessionEpoch: 0,

@@ -5,7 +5,7 @@ import type { ExecutionConfiguration } from '../src/domain/platform-execution.js
 
 it('keeps secret variables write-only through save, retain and change, and requires a current administrator', async () => {
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const rows = new Map<string, ExecutionConfiguration>()
   const service = new ExecutionAdministration(
     { get: async () => account },
@@ -61,7 +61,7 @@ it('prefills contribution declarations without exposing or replacing existing se
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 },
     rows = new Map<string, ExecutionConfiguration>()
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'version' }), owns: async () => true },
     {
       get: async owner => rows.get(owner),
@@ -132,7 +132,7 @@ it('replays contribution recovery without overwriting credentials the administra
     rows = new Map<string, ExecutionConfiguration>()
   let changed = 0
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'version' }), owns: async () => true },
     {
       get: async owner => rows.get(owner),
@@ -176,7 +176,7 @@ it('retains a concurrently conflicting adoption disabled and requires explicit p
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 },
     rows = new Map<string, ExecutionConfiguration>()
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'version' }), owns: async () => true },
     {
       get: async owner => rows.get(owner),
@@ -224,7 +224,7 @@ it('approves only the selected receipt on Prepare and keeps approval private thr
   let preparationApproval = 'selected-receipt',
     restarts = 0
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'same-bytes', preparationApproval }), owns: async () => true },
     {
       get: async owner => rows.get(owner),
@@ -264,7 +264,7 @@ it('selects ready runtime dependencies while allowing credential changes on an e
   let config: ExecutionConfiguration = { enabled: true, commands: [{ command: 'news', blocked: [] }], variables: [], runtimeDependencies: ['migration'] }
   const checked: string[][] = []
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'v1' }), owns: async () => true },
     {
       get: async () => config,
@@ -372,7 +372,7 @@ it('keeps existing credentials when a suite adopts backend declarations and neve
     origin = 'suite:design'
   let row: ExecutionConfiguration | undefined
   const service = new ExecutionAdministration(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     { get: id => ({ id, version: 'v1' }), owns: async () => true },
     {
       get: async () => row,

@@ -87,7 +87,7 @@ formatting revealed above their limit (limited on the Python side to legacy exec
 splits it. A ceiling only goes down, the ledger never gains a file, and an entry
 must be removed once its file fits the normal limit.
 
-`UsagePolicy` owns gateway attempt lifetimes, admission and retention. The composition root supplies one policy to plugin upstreams, MCP tools, execution, web tools and shared models. Attempts capture starting member/group and finish once. Tool rows whitelist metadata, with the first execution argument as the only retained argument. Model observation forwards original bytes before bounded synchronous JSON/SSE parsing, retains cumulative counters and known partial usage, and writes member/model/hour totals only at completion. Missing usage remains unknown; pure refusals do not add unknown usage.
+`UsagePolicy` owns gateway attempt lifetimes, admission and retention. The composition root supplies one policy to plugin upstreams, native plugin services, MCP tools, execution, web tools and shared models. By default, admission grants access synchronously. A composition can supply a synchronous or asynchronous decision and bind a completion callback to each admitted call. Attempts capture the starting member and group and finish once. A callback failure emits a warning and leaves the gateway result and the audit write intact. Shutdown drains pending decisions, attempts, audit writes and callbacks. Tool rows whitelist metadata, with the first execution argument as the only retained argument. Model observation forwards original bytes before bounded synchronous JSON/SSE parsing, retains cumulative counters and known partial usage, and writes member/model/hour totals only at completion. Missing usage remains unknown; pure refusals do not add unknown usage.
 
 ## Persistence pattern
 
@@ -109,8 +109,9 @@ Platform facts live in PostgreSQL behind one persistence foundation.
   preparation applies them in registry order under one transaction and migration
   lock. The core retains `PLATFORM_MIGRATIONS` and `PLATFORM_SCHEMA_VERSION` in
   `adapters/platform-schema.ts`. Append migrations; never edit or reorder released
-  entries. All new tables belong to a registered schema. Isolated test composition
-  can supply additional schemas, which are absent from the production inventory.
+  entries. All new tables belong to a registered schema. Applications can declare additional schemas through `CommunityApplicationOptions.schemas`.
+  `communitySchemaInventory()` derives their ordered release targets from those same migrations.
+  The default distribution contains the core schema alone.
   The installed `platform-facts schemas` CLI reads their names and recorded
   versions without initializing anything; database unavailability exits 2. The small
   executor reads source-declared schema versions and saved download choices through

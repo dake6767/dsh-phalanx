@@ -63,7 +63,7 @@ it('keeps native HTML interaction independent of coding view and isolated from p
       const patched = module
         .replace("inject:['slots','locale']", "inject:['slots','locale','sidebarRight']")
         .replace("const namespace='phalanx-account';", entry + "const namespace='phalanx-account';")
-      await route.fulfill({ response, body: body.replace(platformPluginClient, patched) })
+      await route.fulfill({ response, body: body.replace(platformPluginClient, () => patched) })
     })
     await signInCommunity(page, origin, 'alice', 'password')
     const workspace = await defaultWorkspacePath(root, 'alice')

@@ -37,7 +37,7 @@ it('commits encrypted space tokens once across concurrent issuers and reopens th
   }
 })
 
-it('rejects a deleted space after username reuse and cascades its durable token without trusting the cache', async () => {
+it('rejects a deleted space after account removal and cascades its durable token without trusting the cache', async () => {
   const root = await mkdtemp(join(tmpdir(), 'postgres-token-space-'))
   const database = await openTestDatabase(root)
   try {
@@ -51,12 +51,13 @@ it('rejects a deleted space after username reuse and cascades its durable token 
     expect(await authorization.authorize(oldToken)).toBe('member')
     await accounts.delete('member')
     expect(await database.query('SELECT * FROM dsh_phalanx.model_access_tokens')).toEqual([])
-    const current = await accounts.create({ username: 'member', email: '', password: 'password' })
+    await expect(accounts.create({ username: 'member' })).rejects.toMatchObject({ code: 'username-in-use' })
+    const current = await accounts.create({ username: 'successor', email: '', password: 'password' })
     expect(current.spaceId).not.toBe(old.spaceId)
     const currentToken = await access.forUser(current.username, current.spaceId)
     await expect(access.forUser(old.username, old.spaceId)).rejects.toMatchObject({ kind: 'forbidden' })
     await expect(authorization.authorize(oldToken)).rejects.toMatchObject({ kind: 'forbidden' })
-    expect(await authorization.authorize(currentToken)).toBe('member')
+    expect(await authorization.authorize(currentToken)).toBe('successor')
     expect(await access.forUser(current.username, current.spaceId)).toBe(currentToken)
   } finally {
     await database.close()

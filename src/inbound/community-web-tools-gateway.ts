@@ -1,3 +1,5 @@
+import type { UsageMember } from '../domain/usage-record.js'
+import type { UsageAttempt } from '../ports/usage-records.js'
 import type { UsagePolicy } from '../use-cases/usage-policy.js'
 import { BusinessRuleError } from '../domain/business-error.js'
 import { sendCommunityJson } from './community-errors.js'
@@ -47,29 +49,29 @@ export function createCommunityWebToolsGateway(deps: {
     }, deps.timeoutMs ?? WEB_TOOLS_TIMEOUT_MS)
     let username: string | undefined,
       denied = false
-    let attempt: ReturnType<UsagePolicy['begin']> | undefined
+    let attempt: UsageAttempt | undefined
     try {
       const token = bearerToken(request.headers.authorization)
       if (token === undefined) {
         failure(response, 401, 'Authentication is required')
         return
       }
-      let admission: Awaited<ReturnType<typeof admitCommunityModel>>
+      let member: UsageMember | undefined, accessError: unknown, admission: Awaited<ReturnType<typeof admitCommunityModel>> | undefined
       try {
-        admission = await admitCommunityModel(deps.authorization, token, member => {
-          attempt = deps.usage?.begin(member, { kind: 'web-tools', id: 'web-tools', operation })
-          if (attempt && !attempt.allowed) throw new BusinessRuleError('forbidden', 'This use is not allowed.', 'usage-not-allowed')
+        admission = await admitCommunityModel(deps.authorization, token, current => {
+          member = current
         })
-        username = admission.username
       } catch (error) {
-        if (error instanceof CommunityModelAccessError) {
-          denied = true
-          failure(response, error.kind === 'unauthenticated' ? 401 : 403, error.message)
-          return
-        }
-        throw error
+        if (!member) throw error
+        accessError = error
       }
-      const body = sanitizeRetrievalBody(operation, await readCommunityJson(request, WEB_TOOLS_MAX_BODY_BYTES))
+      const started = member && deps.usage?.begin(member, { kind: 'web-tools', id: 'web-tools', operation })
+      attempt = started instanceof Promise ? await started : started
+      if (attempt && !attempt.allowed) throw new BusinessRuleError('forbidden', 'This use is not allowed.', 'usage-not-allowed')
+      if (!admission) throw accessError
+      username = admission.username
+      controller.signal.throwIfAborted()
+      const body = sanitizeRetrievalBody(operation, await readCommunityJson(request, WEB_TOOLS_MAX_BODY_BYTES, controller.signal))
       if (body === undefined) {
         failure(response, 400, 'Invalid web retrieval request')
         return
@@ -85,7 +87,8 @@ export function createCommunityWebToolsGateway(deps: {
         deps.connections.track(current, request.socket)
         return true
       })
-      if (!registered || response.destroyed || controller.signal.aborted) return
+      controller.signal.throwIfAborted()
+      if (!registered || response.destroyed) return
       const upstream = await deps.upstream.send(operation, JSON.stringify(body), controller.signal)
       // Account state may have changed while waiting for upstream headers.
       try {
@@ -126,12 +129,12 @@ export function createCommunityWebToolsGateway(deps: {
         failure(response, webToolsStatus(error.kind), communityWebToolsMessage(error.kind, DEEPSEEK_WEB_TOOLS_HOST))
         return
       }
-      if (error instanceof CommunityRequestError) {
-        failure(response, error.status, error.message)
-        return
-      }
       if (timedOut) {
         failure(response, 504, communityWebToolsMessage('timeout'))
+        return
+      }
+      if (error instanceof CommunityRequestError) {
+        failure(response, error.status, error.message)
         return
       }
       if (controller.signal.aborted) return
@@ -150,11 +153,13 @@ export function createCommunityWebToolsGateway(deps: {
           ...(response.headersSent ? { httpStatus: response.statusCode } : {}),
           ...(denied
             ? { reason: 'access' as const }
-            : controller.signal.aborted && !timedOut
-              ? { reason: 'cancelled' as const }
-              : response.statusCode >= 400
-                ? { reason: 'transport' as const }
-                : {}),
+            : timedOut
+              ? { reason: 'timeout' as const }
+              : controller.signal.aborted
+                ? { reason: 'cancelled' as const }
+                : response.statusCode >= 400
+                  ? { reason: 'transport' as const }
+                  : {}),
         })
       } catch {
         console.warn('Usage record could not be saved')

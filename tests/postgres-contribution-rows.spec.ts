@@ -39,10 +39,10 @@ it('persists individual contribution records and keeps author history after the 
     await store.save({ ...row, id: 'pending' })
     const reopened = new PostgresContributionRows(database)
     expect((await reopened.list()).map(record => record.row.id).sort()).toEqual(['one', 'pending'])
-    await database.query('DELETE FROM dsh_phalanx.accounts WHERE space_id=$1', [account.spaceId])
+    await accounts.delete(account.username)
     expect(await reopened.get('pending')).toBeUndefined()
     expect((await reopened.get('one'))?.row).toEqual({ ...row, status: 'adopted' })
-    const replacement = await accounts.create({ username: 'author', password: 'replacement-password', email: '' })
+    const replacement = await accounts.create({ username: 'successor', password: 'replacement-password', email: '' })
     expect(replacement.spaceId).not.toBe(contributor.spaceId)
     expect((await reopened.get('one'))?.row.contributor).toEqual(contributor)
   } finally {

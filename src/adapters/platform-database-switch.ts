@@ -16,6 +16,7 @@ import {
   readDatabaseSwitchJournal,
   rollbackDatabaseSwitch,
 } from './platform-database-switch-recovery.js'
+import type { PlatformSchema } from './platform-schema-registry.js'
 import { transferPlatformSchema } from './platform-schema-transfer.js'
 
 export type DatabaseSelection = 'builtin' | 'external'
@@ -74,7 +75,14 @@ function selection(configFile: string, dataRoot: string, target: DatabaseSelecti
 }
 
 /** Read-only target admission runs before the root owner closes maintenance. */
-export async function checkDatabaseSwitch(configFile: string, dataRoot: string, target: DatabaseSelection, connectionFile?: string) {
+export async function checkDatabaseSwitch(
+  configFile: string,
+  dataRoot: string,
+  target: DatabaseSelection,
+  connectionFile?: string,
+  additionalSchemas?: readonly PlatformSchema[],
+) {
+  if (additionalSchemas?.length) throw Error('Database switching cannot copy additional registered schemas; the original database remains selected')
   const selected = selection(configFile, dataRoot, target, connectionFile)
   const checked = await inspectPlatformDatabase(selected.connection, selected.source.security.registry.masterFingerprint, selected.source.deploymentId)
   if (!checked.ok) throw Error('The target database failed connection, version, owner, schema or deployment checks')
@@ -94,6 +102,7 @@ export async function switchPlatformDatabase(
   target: DatabaseSelection,
   connectionFile?: string,
   managedOperation?: string,
+  additionalSchemas?: readonly PlatformSchema[],
 ) {
   configFile = join(realpathSync(dirname(configFile)), basename(configFile))
   dataRoot = realpathSync(dataRoot)
@@ -114,7 +123,7 @@ export async function switchPlatformDatabase(
         fingerprint: FilePlatformDatabaseConfig.open(configFile, dataRoot).security.registry.masterFingerprint,
       }
     }
-    await checkDatabaseSwitch(configFile, dataRoot, target, connectionFile)
+    await checkDatabaseSwitch(configFile, dataRoot, target, connectionFile, additionalSchemas)
     return await performSwitch(configFile, dataRoot, maintenanceFile, target, connectionFile, managedOperation)
   } finally {
     lock.close()

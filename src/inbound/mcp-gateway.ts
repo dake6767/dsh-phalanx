@@ -1,3 +1,4 @@
+import type { UsageAttempt } from '../ports/usage-records.js'
 import { createMcpMemberConfiguration } from './mcp-member-configuration.js'
 import type { McpService } from '../domain/mcp-service.js'
 import type { UsageMember } from '../domain/usage-record.js'
@@ -39,10 +40,10 @@ export function createMcpGateway(deps: {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     if ((request.url ?? '').startsWith('/mcp-member')) return await memberConfiguration(request, response)
     const { controller, cleanup } = downstreamAbort(request, response)
-    const attempts: { metadata: McpCallMetadata; attempt: ReturnType<UsagePolicy['begin']> }[] = []
+    const attempts: { metadata: McpCallMetadata; attempt: UsageAttempt }[] = []
     let member: UsageMember | undefined,
       policyDenied = false,
-      failureReason: 'transport' | 'cancelled' | undefined
+      failureReason: 'transport' | 'cancelled' | 'timeout' | undefined
     const toolErrors = new Map<string, boolean>()
     const results = new Map<string, 'success' | 'failed'>(),
       admittedIds = new Set<string>()
@@ -98,8 +99,10 @@ export function createMcpGateway(deps: {
         methods = inspected.methods
         if (member && deps.usage)
           for (const metadata of methods)
-            if (metadata.method === 'tools/call')
-              attempts.push({ metadata, attempt: deps.usage.begin(member, { kind: 'mcp', id: name, operation: metadata.tool! }) })
+            if (metadata.method === 'tools/call') {
+              const started = deps.usage.begin(member, { kind: 'mcp', id: name, operation: metadata.tool! })
+              attempts.push({ metadata, attempt: started instanceof Promise ? await started : started })
+            }
         if (accessError) throw accessError
         service = await authorize()
         for (const row of methods) if (row.id !== undefined) admittedIds.add(JSON.stringify(row.id))
@@ -107,6 +110,7 @@ export function createMcpGateway(deps: {
           throw new CommunityModelAccessError('forbidden')
         if (attempts.some(row => !row.attempt.allowed)) {
           policyDenied = true
+          for (const call of attempts) if (call.metadata.id !== undefined) toolErrors.set(JSON.stringify(call.metadata.id), true)
           status = 'denied'
           const replies = methods
             .filter(row => row.id !== undefined)
@@ -231,10 +235,16 @@ export function createMcpGateway(deps: {
       response.writeHead(filtered.status, { ...Object.fromEntries(filtered.headers), 'cache-control': 'no-store' })
       // Socket idle timeout observes raw bytes, including partial SSE records and heartbeat comments.
       const completed = await pipeUpstreamBody(response, filtered.body, controller)
-      status = upstream.ok && completed ? 'success' : 'failed'
+      status = upstream.ok && completed === 'complete' ? 'success' : 'failed'
+      if (completed !== 'complete') failureReason = completed
     } catch (error) {
       if (error instanceof CommunityModelAccessError || (error instanceof BusinessRuleError && error.kind === 'forbidden')) status = 'denied'
-      else failureReason = controller.signal.aborted ? 'cancelled' : 'transport'
+      else
+        failureReason = controller.signal.aborted
+          ? 'cancelled'
+          : error instanceof PluginUpstreamTransportError && error.status === 504
+            ? 'timeout'
+            : 'transport'
       controller.abort()
       if (response.destroyed) return
       if (response.headersSent) {

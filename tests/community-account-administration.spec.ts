@@ -10,6 +10,7 @@ const account = (username: string, admin = false): CommunityAccountRecord => ({
   spaceId: `space-${username}`,
   admin,
   groupId: admin ? 'admin' : 'default',
+  hasLocalPassword: true,
   email: `${username}@example.test`,
   disabled: false,
   sessionEpoch: 0,

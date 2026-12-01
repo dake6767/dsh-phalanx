@@ -113,6 +113,7 @@ it('waits for execution configuration COMMIT before refreshing projections or re
       admin: true,
       disabled: false,
       groupId: 'admins',
+      hasLocalPassword: true,
       email: '',
       createdAt: 0,
       updatedAt: 0,

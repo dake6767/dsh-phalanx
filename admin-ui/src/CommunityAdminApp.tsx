@@ -1,3 +1,4 @@
+import { COMMUNITY_ADMIN_PAGE_PATH, COMMUNITY_ADMIN_VIEW_PATH } from '../../src/domain/community-interface'
 import { featureVisible } from '../../src/domain/release-visibility'
 const AccountSwitcher = lazy(() => import('./CommunityAccountSwitcher'))
 const UsageRecords = lazy(() => import('./CommunityUsageRecords'))
@@ -46,13 +47,21 @@ const routes = [
   ['settings', 'System settings'],
 ] as const
 export default function CommunityAdminApp() {
-  const { t, errorText } = usePlatformLanguage()
+  const { t, errorText, locale } = usePlatformLanguage()
   const [session, setSession] = useState<CommunityManagementSession>()
   const [error, setError] = useState<unknown>()
   const [open, setOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
-  const route =
-    featureVisible('usage') && location.pathname.endsWith('/usage-records')
+  const extraPath = COMMUNITY_ADMIN_PAGE_PATH.test(location.pathname)
+  const navigation = Array.isArray(session?.navigation)
+    ? session.navigation.filter(
+        page => page && typeof page.label?.[locale] === 'string' && COMMUNITY_ADMIN_PAGE_PATH.test(page.path) && COMMUNITY_ADMIN_VIEW_PATH.test(page.view),
+      )
+    : []
+  const extra = navigation.find(page => page.path === location.pathname)
+  const route = extraPath
+    ? undefined
+    : featureVisible('usage') && location.pathname.endsWith('/usage-records')
       ? 'usage-records'
       : featureVisible('experts') && location.pathname.endsWith('/experts')
         ? 'experts'
@@ -71,9 +80,10 @@ export default function CommunityAdminApp() {
                     : location.pathname.endsWith('/settings')
                       ? 'settings'
                       : 'accounts'
+  const title = extra?.label[locale] ?? (route ? t(routes.find(([id]) => id === route)![1]) : undefined)
   useEffect(() => {
-    document.title = `${t(routes.find(([id]) => id === route)![1])} · dsh-phalanx`
-  }, [route, t])
+    if (title) document.title = `${title} · dsh-phalanx`
+  }, [title])
   useEffect(() => {
     const legacy = location.hash === '#model-settings' ? 'models' : location.hash === '#system-update' ? 'settings' : undefined
     if (legacy) {
@@ -133,6 +143,12 @@ export default function CommunityAdminApp() {
                 <span>{t(title)}</span>
               </a>
             ))}
+          {navigation.map(page => (
+            <a className={`nav-item${page === extra ? ' active' : ''}`} key={page.path} href={page.path} aria-current={page === extra ? 'page' : undefined}>
+              <CommunityIcon name={page.icon ?? 'package'} size={18} />
+              <span>{page.label[locale]}</span>
+            </a>
+          ))}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-actions">
@@ -167,7 +183,7 @@ export default function CommunityAdminApp() {
       <Suspense fallback={null}>{switching ? <AccountSwitcher onClose={() => setSwitching(false)} /> : null}</Suspense>
       <div className="admin-workspace main-area">
         <header className="topbar">
-          <span className="admin-current-page">{t(routes.find(([id]) => id === route)![1])}</span>
+          <span className="admin-current-page">{title}</span>
           <div className="topbar-actions">
             <CommunityHeaderControls />
           </div>
@@ -178,7 +194,13 @@ export default function CommunityAdminApp() {
           ) : (
             <CommunityPageBoundary>
               <Suspense fallback={<p role="status">{t('Loading management page…')}</p>}>
-                {route === 'usage-records' ? (
+                {extraPath ? (
+                  extra ? (
+                    <iframe className="admin-extension-view" title={extra.label[locale]} src={extra.view} />
+                  ) : (
+                    <p role="status">{t('Loading management page…')}</p>
+                  )
+                ) : route === 'usage-records' ? (
                   <UsageRecords />
                 ) : route === 'experts' ? (
                   <Experts />

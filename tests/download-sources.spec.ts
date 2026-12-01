@@ -4,7 +4,7 @@ import type { DownloadSourceSelection } from '../src/domain/download-source.js'
 
 it('lets a fresh administrator select a preset and override individual categories without changing the preset', async () => {
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-  let account = { ...actor, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, hasLocalPassword: true, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
   let saved: DownloadSourceSelection = { preset: 'official' }
   const sources = new DownloadSources(
     { get: async () => account },
@@ -30,7 +30,7 @@ it('lets a fresh administrator select a preset and override individual categorie
 
 it('rejects credential-bearing, malformed and unknown download choices without replacing the saved selection', async () => {
   const actor = { username: 'admin', spaceId: 'a', sessionEpoch: 0 }
-  const account = { ...actor, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, hasLocalPassword: true, email: '', admin: true, groupId: 'admin', disabled: false, createdAt: 0, updatedAt: 0 }
   let saved: DownloadSourceSelection = { preset: 'official' }
   const sources = new DownloadSources(
     { get: async () => account },

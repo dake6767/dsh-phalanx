@@ -1,3 +1,4 @@
+import { createCommunitySessionIssuer } from '../inbound/community-session-issuer.js'
 import { createNativePluginServiceGateway, NATIVE_SERVICE_BODY_LIMIT, NATIVE_SERVICE_TIMEOUT_MS } from '../inbound/native-plugin-service-gateway.js'
 import { CommunityMemberInstances } from '../use-cases/community-member-instances.js'
 import { FileInitialModelDefaults } from '../adapters/initial-model-defaults.js'
@@ -6,7 +7,6 @@ import type { PluginIntake } from '../use-cases/plugin-intake.js'
 import { createNativePluginHistoryGateway } from '../inbound/native-plugin-history-gateway.js'
 import type { NativeFeatures } from '../use-cases/native-features.js'
 import type { Agent, IncomingMessage } from 'node:http'
-import { fileURLToPath } from 'node:url'
 import { BootstrapDatabase } from '../adapters/bootstrap-database.js'
 import { CommunityBootstrapCredential } from '../adapters/community-bootstrap.js'
 import { FileCommunityMaintenance } from '../adapters/community-maintenance.js'
@@ -14,7 +14,6 @@ import { SharedCommunityModelUpstream } from '../adapters/community-model-upstre
 import { UnixCommunitySystemUpdate } from '../adapters/community-system-update.js'
 import { FileCommunityUserSpaces } from '../adapters/community-user-spaces.js'
 import { communityWebToolsUpstream } from '../adapters/community-web-tools-upstream.js'
-import { FileAdminAssetSource } from '../adapters/file-admin-assets.js'
 import { MemberMcpProbe } from '../adapters/mcp-member-probe.js'
 import { GatewayMcpProbe } from '../adapters/mcp-probe.js'
 import { McpHttpWire } from '../adapters/mcp-wire.js'
@@ -34,7 +33,7 @@ import { declaredRuntimeRevision } from '../adapters/runtime-revision.js'
 import { ContainerServicePreviewTransport, RandomPreviewCapabilities } from '../adapters/service-preview-transport.js'
 import { type CommunityConfig } from '../domain/community-config.js'
 import { SHARED_MCP_REQUEST_CEILING_MS } from '../domain/mcp-service.js'
-import { AdminAssetServer } from '../inbound/admin-assets.js'
+import { createCommunityInterface } from './community-interface.js'
 import { communityAccountRoutes } from '../inbound/community-account-routes.js'
 import type { PlatformVoice } from '../use-cases/platform-voice.js'
 import { createCommunityAdminRoute } from '../inbound/community-admin-route.js'
@@ -48,7 +47,10 @@ import { createContributionGateway } from '../inbound/contribution-route.js'
 import { createExecutionGateway } from '../inbound/execution-gateway.js'
 import { createHttpEntry } from '../inbound/http-entry.js'
 import { createMcpGateway } from '../inbound/mcp-gateway.js'
-import { PlatformSessionCodec, createEntrySessionGate, previewIdentity, rememberRuntimeCookie } from '../inbound/platform-session.js'
+import { PlatformSessionCodec, authenticatedAccount, createEntrySessionGate, previewIdentity, rememberRuntimeCookie } from '../inbound/platform-session.js'
+import { CommunityExtensionRoutes } from '../inbound/community-extension-routes.js'
+import { CommunityExtensions } from './community-extensions.js'
+import { WEB_TOOLS_GATEWAY_PATHS } from '../dsh/web-tools.js'
 import { createPluginDownload } from '../inbound/plugin-download.js'
 import { createPluginMarketRoute } from '../inbound/plugin-market-route.js'
 import { createPluginUpstreamGateway } from '../inbound/plugin-upstream-gateway.js'
@@ -283,9 +285,7 @@ export function createCommunityEntryHandlers(input: {
   )
   const previewSession = async (request: IncomingMessage) => ((await authenticate(request)) ? previewIdentity(request, sessions) : undefined)
   const rememberCookie = (username: string, header: string | undefined) => rememberRuntimeCookie(connections, username, header)
-  const assets = new AdminAssetServer(
-    new FileAdminAssetSource(config.adminUiRoot ?? fileURLToPath(new URL('../../admin-ui/dist', import.meta.url)), 'community.html'),
-  )
+  const { interfaceSlots, assets, loginPage, extensionDatabase } = createCommunityInterface(database, config.adminUiRoot)
   const origin = () => lifecycle().origin()
   proxy.on('proxyRes', secureCommunityProxyCookies(origin))
   const databaseOnboarding = new CommunityDatabaseOnboarding(
@@ -295,7 +295,37 @@ export function createCommunityEntryHandlers(input: {
     () => lifecycle().fail(),
   )
   const signedInAccounts = createSignedInAccountRoutes({ sessions, accounts, entry, origin })
+  const signedIn = createCommunitySessionIssuer({ sessions, signedInAccounts, loginPage })
+  const extensionRoutes = new CommunityExtensionRoutes(request => authenticatedAccount(request, sessions, accounts.get.bind(accounts)))
+  const extensions = new CommunityExtensions(
+    options.compose,
+    () => ({
+      database: extensionDatabase,
+      secrets: database.cipher(),
+      origin: origin().origin,
+      getAccount: accounts.get.bind(accounts),
+      manageAccount: administration.execute.bind(administration),
+      listGroups: accounts.listGroups.bind(accounts),
+      catalog: {
+        models: modelAdministration.list.bind(modelAdministration),
+        plugins: plugins.list.bind(plugins),
+        upstreams: input.upstreams.list.bind(input.upstreams),
+        mcp: mcp.list.bind(mcp),
+        skills: skills.list.bind(skills),
+        execution: executionAdministration.view.bind(executionAdministration),
+        webTools: Object.keys(WEB_TOOLS_GATEWAY_PATHS),
+      },
+      provisionMember: input => accounts.create(input),
+      onAccountCreated: listener => accounts.onCreated(listener),
+      issueSession: async (request, response, verified) =>
+        signedIn(request, response, origin(), await entry.verifiedSignIn(verified), [], 'remembered-accounts'),
+    }),
+    extensionRoutes.register.bind(extensionRoutes),
+    interfaceSlots.register.bind(interfaceSlots),
+  )
   const routes = communityAccountRoutes({
+    loginPage,
+    signedIn,
     onboarding,
     databaseOnboarding,
     entry,
@@ -304,8 +334,15 @@ export function createCommunityEntryHandlers(input: {
     signedInAccounts,
     recordsReady: () => lifecycle().recordsReady(),
   })
-  const recovery = createCommunityMemberRoute({ entry, environment, features: nativeFeatures, accountChoices: signedInAccounts.loginChoices })
+  const recovery = createCommunityMemberRoute({
+    menu: (account, locale, deferred) => interfaceSlots.identityMenu(account, locale, extensions.signal, deferred),
+    entry,
+    environment,
+    features: nativeFeatures,
+    accountChoices: signedInAccounts.loginChoices,
+  })
   const admin = createCommunityAdminRoute({
+    navigation: () => interfaceSlots.adminPages(),
     memberInstances: new CommunityMemberInstances(accounts, runtime, connections),
     authenticate,
     onboarding,
@@ -348,6 +385,7 @@ export function createCommunityEntryHandlers(input: {
   const runtimeStatus = entry.status.bind(entry)
   const currentRuntime = entry.currentInstance.bind(entry)
   const dispatch = createHttpEntry({
+    extensions: extensionRoutes,
     onLogout: request => {
       const identity = previewIdentity(request, sessions)
       if (identity) preview.revoke(identity)
@@ -385,6 +423,15 @@ export function createCommunityEntryHandlers(input: {
   })
 
   const listeners = {
+    startExtensions: extensions.start.bind(extensions),
+    stopExtensions: async () => {
+      try {
+        await extensions.stop(extensionRoutes)
+      } finally {
+        await interfaceSlots.drain()
+        await accounts.stop()
+      }
+    },
     sweepPreview: preview.sweep.bind(preview),
     ...(config.preview
       ? {
@@ -434,6 +481,8 @@ export function createCommunityEntryHandlers(input: {
             available: () => lifecycle().recordsReady() && !maintenance.closed(),
           }),
           origin,
+          extensionRoutes,
+          loginPage,
         ),
         upgrade: {
           maintenance,

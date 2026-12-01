@@ -31,7 +31,16 @@ function historyPersistence(history: EnvironmentResetHistoryPort): EnvironmentRe
 }
 
 const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-const admin: CommunityAccountRecord = { ...actor, admin: true, groupId: 'admin', disabled: false, email: '', createdAt: 0, updatedAt: 0 }
+const admin: CommunityAccountRecord = {
+  ...actor,
+  admin: true,
+  groupId: 'admin',
+  disabled: false,
+  hasLocalPassword: true,
+  email: '',
+  createdAt: 0,
+  updatedAt: 0,
+}
 const target: CommunityAccountRecord = {
   username: 'alice',
   spaceId: 'alice-space',
@@ -39,6 +48,7 @@ const target: CommunityAccountRecord = {
   disabled: false,
   admin: false,
   groupId: 'default',
+  hasLocalPassword: true,
   email: '',
   createdAt: 0,
   updatedAt: 0,

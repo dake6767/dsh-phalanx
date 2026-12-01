@@ -5,7 +5,7 @@ import type { UsageCapability, UsageMember, UsageQuery, UsageResult, UsageModelQ
 import type { Clock } from '../ports/clock.js'
 import type { CommunityAccountStorePort } from '../ports/community-accounts.js'
 import type { ExecutionMaintenancePort } from '../ports/execution-control.js'
-import type { UsageDecisionPort, UsageRecordsPort } from '../ports/usage-records.js'
+import type { UsageAdmission, UsageAttempt, UsageDecisionPort, UsageRecordsPort } from '../ports/usage-records.js'
 
 /** Owns attempt lifetime, admission and metadata retention across gateways. */
 export class UsagePolicy {
@@ -54,7 +54,7 @@ export class UsagePolicy {
     )
     return this.track(operation)
   }
-  begin(member: UsageMember, capability: UsageCapability) {
+  begin(member: UsageMember, capability: UsageCapability): UsageAttempt | Promise<UsageAttempt> {
     const startedAt = this.clock.now(),
       identity = { username: member.username, groupId: member.groupId },
       target = {
@@ -63,56 +63,78 @@ export class UsagePolicy {
         operation: capability.operation,
         ...(capability.kind === 'execution' && capability.firstArgument !== undefined ? { firstArgument: capability.firstArgument } : {}),
       }
-    const allowed = this.decision?.allow(identity, target) ?? true
-    let finished: Promise<void> | undefined
     let complete!: () => void
     this.track(
       new Promise<void>(resolve => {
         complete = resolve
       }),
     )
-    return {
-      allowed,
-      finish: (result: UsageResult): Promise<void> => {
-        if (finished) return finished
-        const durationMs = Math.max(0, this.clock.now() - startedAt)
-        finished = this.write(
-          (async () => {
-            await this.prune()
-            if (target.kind === 'model') {
-              const denied = !allowed || result.outcome === 'denied',
-                tokens = result.tokens ?? { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null }
-              await this.store.appendModel({
-                ...identity,
-                modelId: target.id,
-                hour: Math.floor(startedAt / 3600000) * 3600000,
-                tokens,
-                requests: 1,
-                unknownRequests: denied
-                  ? 0
-                  : result.usageUnknown || [tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite].some(value => value === null)
-                    ? 1
-                    : 0,
-                deniedRequests: denied ? 1 : 0,
-              })
-              return
-            }
-            await this.store.append({
-              ...identity,
-              capability: target,
-              startedAt,
-              durationMs,
-              outcome: allowed ? result.outcome : 'denied',
-              ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
-              ...(result.isError === undefined ? {} : { isError: result.isError }),
-              ...(result.httpStatus === undefined ? {} : { httpStatus: result.httpStatus }),
-              ...(!allowed ? { reason: 'policy' as const } : result.reason === undefined ? {} : { reason: result.reason }),
-            })
-          })().finally(complete),
-        )
-        return finished
-      },
+    const open = (admission: UsageAdmission): UsageAttempt => {
+      const { allowed } = admission
+      const report = admission.allowed ? admission.finish?.bind(admission) : undefined
+      let finished: Promise<void> | undefined
+      return {
+        allowed,
+        finish: result => {
+          if (finished) return finished
+          const write = this.write(this.save(identity, target, startedAt, allowed, result))
+          finished = (
+            report
+              ? Promise.allSettled([write, Promise.resolve().then(() => report(result))]).then(([stored, reported]) => {
+                  if (reported.status === 'rejected') console.warn('Usage completion callback failed')
+                  if (stored.status === 'rejected') throw stored.reason
+                })
+              : write
+          ).finally(complete)
+          return finished
+        },
+      }
     }
+    try {
+      const admission = this.decision ? this.decision.admit(identity, target) : ({ allowed: true } as const)
+      return 'allowed' in admission
+        ? open(admission)
+        : Promise.resolve(admission).then(open, error => {
+            complete()
+            throw error
+          })
+    } catch (error) {
+      complete()
+      throw error
+    }
+  }
+  private async save(identity: UsageMember, target: UsageCapability, startedAt: number, allowed: boolean, result: UsageResult): Promise<void> {
+    const durationMs = Math.max(0, this.clock.now() - startedAt)
+    await this.prune()
+    if (target.kind === 'model') {
+      const denied = !allowed || result.outcome === 'denied',
+        tokens = result.tokens ?? { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null }
+      await this.store.appendModel({
+        ...identity,
+        modelId: target.id,
+        hour: Math.floor(startedAt / 3600000) * 3600000,
+        tokens,
+        requests: 1,
+        unknownRequests: denied
+          ? 0
+          : result.usageUnknown || [tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite].some(value => value === null)
+            ? 1
+            : 0,
+        deniedRequests: denied ? 1 : 0,
+      })
+      return
+    }
+    await this.store.append({
+      ...identity,
+      capability: target,
+      startedAt,
+      durationMs,
+      outcome: allowed ? result.outcome : 'denied',
+      ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
+      ...(result.isError === undefined ? {} : { isError: result.isError }),
+      ...(result.httpStatus === undefined ? {} : { httpStatus: result.httpStatus }),
+      ...(!allowed ? { reason: 'policy' as const } : result.reason === undefined ? {} : { reason: result.reason }),
+    })
   }
   async receive(member: UsageMember, input: unknown): Promise<void> {
     const current = await this.accounts.get(member.username)

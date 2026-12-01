@@ -6,8 +6,30 @@ import type { LibrarySkill } from '../src/domain/skill-library.js'
 
 it('grants from the group, checks fresh impact and reconciles changes and retirement without instance actions', async () => {
   let accounts = [
-    { username: 'admin', spaceId: 'admin-space', groupId: 'admins', admin: true, disabled: false, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 },
-    { username: 'member', spaceId: 'member-space', groupId: 'ordinary', admin: false, disabled: false, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 },
+    {
+      username: 'admin',
+      spaceId: 'admin-space',
+      groupId: 'admins',
+      admin: true,
+      disabled: false,
+      sessionEpoch: 0,
+      hasLocalPassword: true,
+      email: '',
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      username: 'member',
+      spaceId: 'member-space',
+      groupId: 'ordinary',
+      admin: false,
+      disabled: false,
+      sessionEpoch: 0,
+      hasLocalPassword: true,
+      email: '',
+      createdAt: 0,
+      updatedAt: 0,
+    },
   ]
   let rows: LibrarySkill[] = [{ name: 'example', description: 'Example', hash: 'v1', importedAt: 0, published: false }]
   const groups = [
@@ -100,6 +122,7 @@ it('grants packs as a unit and updates effective distribution when their content
     admin: false,
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -179,6 +202,7 @@ it('skips unchanged launch distribution after dependency recovery and invalidate
     admin: false,
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -247,6 +271,7 @@ it('does not prune assignments or publish an empty projection when an account re
     sessionEpoch: 0,
     admin: false,
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -294,6 +319,7 @@ it('waits for an accepted asynchronous grant write before publishing or confirmi
     admin: false,
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

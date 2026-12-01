@@ -1,4 +1,4 @@
-import { request as httpRequest } from 'node:http'
+import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -48,15 +48,19 @@ export class NodePluginUpstreamTransport implements PluginUpstreamTransportPort 
         headers,
         signal: input.signal,
       })
-      const timer =
-        this.timeout === 'idle'
-          ? undefined
-          : setTimeout(() => outgoing.destroy(new PluginUpstreamTransportError(504, 'Plugin upstream response timed out')), this.timeoutMs)
+      let received: IncomingMessage | undefined
+      const expire = (message: string) => {
+        const error = new PluginUpstreamTransportError(504, message)
+        received?.destroy(error)
+        outgoing.destroy(error)
+      }
+      const timer = this.timeout === 'idle' ? undefined : setTimeout(() => expire('Plugin upstream response timed out'), this.timeoutMs)
       timer?.unref()
-      outgoing.setTimeout(this.timeoutMs, () => outgoing.destroy(new PluginUpstreamTransportError(504, 'Plugin upstream idle timeout')))
+      outgoing.setTimeout(this.timeoutMs, () => expire('Plugin upstream idle timeout'))
       outgoing.once('error', reject)
       outgoing.once('close', () => clearTimeout(timer))
       outgoing.once('response', incoming => {
+        received = incoming
         clearTimeout(timer)
         const responseHeaders = new Headers()
         const responseBlocked = new Set([

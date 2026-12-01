@@ -68,7 +68,7 @@ import { FileCommunityEnvironment } from '../adapters/community-environment.js'
 import { CommunityEnvironmentRecovery } from '../use-cases/community-environment-recovery.js'
 import type { CommunityApplicationOptions } from './community-application-options.js'
 
-export type { CommunityApplicationOptions } from './community-application-options.js'
+export type { CommunityAccountContext, CommunityApplicationOptions, CommunityCompositionContext } from './community-application-options.js'
 
 /** Wires the community product entry, accounts, private instances and model defaults. */
 export function createCommunityApplication(config: CommunityConfig, options: CommunityApplicationOptions = {}): CommunityApplication {
@@ -85,9 +85,8 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
   let cleanupAgent: Agent | undefined
   let cleanupProxy: { close(): void } | undefined
   try {
-    const database: PlatformDatabase = openCommunityDatabase(config.platformDatabaseConfigFile, dataRoot)
+    const database: PlatformDatabase = openCommunityDatabase(config.platformDatabaseConfigFile, dataRoot, options.schemas)
     cleanupDatabase = database
-    const usageStore: PostgresUsageRecords = new PostgresUsageRecords(database)
     const accounts: PostgresCommunityAccountStore = new PostgresCommunityAccountStore(database)
     const databaseBootstrap = new BootstrapDatabase(config.platformDatabaseConfigFile ?? '/etc/dsh-phalanx/database.json', dataRoot, database)
     const sessionKey = new PostgresSessionKey(database)
@@ -137,7 +136,7 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
       options,
       accounts,
       userSpaces,
-      usageStore,
+      usageStore: new PostgresUsageRecords(database),
       modelStore,
       mcpStore,
       clock,

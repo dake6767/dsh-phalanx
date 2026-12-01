@@ -518,7 +518,7 @@ describe('community public product entry', () => {
     expect((await fetch(`${await start()}/healthz`)).status).toBe(200)
   })
 
-  it('keeps retired sessions separate when an administrator recreates the same username', async () => {
+  it('reserves a deleted username and isolates its old sessions and files from new accounts', async () => {
     let origin = await start()
     const credential = readBootstrapCredential(root!)!.credential
     const bootstrap = await fetch(`${origin}/bootstrap`, {
@@ -600,14 +600,21 @@ describe('community public product entry', () => {
       headers: { cookie: restartedAdmin, origin, 'content-type': 'application/json' },
       body: JSON.stringify({ username: 'member', email: 'replacement@example.test', password: 'password' }),
     })
-    expect(reserved.status).toBe(201)
-    const recreated = (await reserved.json()) as { spaceId: string }
+    expect(reserved.status).toBe(409)
+    expect(await reserved.json()).toMatchObject({ code: 'username-in-use' })
+    const fresh = await fetch(origin + '/admin/api/accounts', {
+      method: 'POST',
+      headers: { cookie: restartedAdmin, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'successor', email: 'replacement@example.test', password: 'password' }),
+    })
+    expect(fresh.status).toBe(201)
+    const recreated = (await fresh.json()) as { spaceId: string }
     expect(recreated.spaceId).not.toBe(oldSpace)
     const login = await fetch(`${origin}/login`, {
       method: 'POST',
       redirect: 'manual',
       headers: { cookie: member, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ username: 'member', password: 'password' }),
+      body: new URLSearchParams({ username: 'successor', password: 'password' }),
     })
     expect(login.status).toBe(303)
     expect(login.headers.get('clear-site-data')).toBe('"storage"')

@@ -173,18 +173,13 @@ it('downloads current originals from native delivery cards and document actions 
         }
         const response = await route.fetch()
         const body = await response.text()
-        await route.fulfill({
-          response,
-          body: body.replace(
-            platformPluginClient,
-            platformPluginClient.replace(
-              'function DownloadAction(props){',
-              failure === 'initialization'
-                ? "throw Error('fixture initialization failure');function DownloadAction(props){"
-                : "function DownloadAction(props){throw Error('fixture rendering failure');",
-            ),
-          ),
-        })
+        const failed = platformPluginClient.replace(
+          'function DownloadAction(props){',
+          failure === 'initialization'
+            ? "throw Error('fixture initialization failure');function DownloadAction(props){"
+            : "function DownloadAction(props){throw Error('fixture rendering failure');",
+        )
+        await route.fulfill({ response, body: body.replace(platformPluginClient, () => failed) })
       })
       const faultPage = await fault.newPage()
       await signInCommunity(faultPage, origin, 'alice', 'password')

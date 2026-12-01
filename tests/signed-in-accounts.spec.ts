@@ -1,12 +1,17 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import type { CommunityAccountContext } from '../src/composition/community-application-options.js'
+import type { CommunityAccountRecord } from '../src/domain/community-account.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it, vi } from 'vitest'
+import { openCommunityHttpEntry } from './support/community-http-entry.js'
 import { communityLoginPage } from '../src/inbound/community-account-pages.js'
 import type { SignedInAccountView } from '../src/domain/admin-contract.js'
-import { createCommunityApplication, openTestAccounts } from './support/community-application.js'
+import { createCommunityApplication, openTestAccounts, openTestDatabase } from './support/community-application.js'
 
 it('renders the remembered-account list bilingually with user text escaped', () => {
   const accounts: SignedInAccountView[] = [
@@ -244,7 +249,7 @@ it('caps the remembered list at ten accounts and keeps the cookie within the bro
   }
 })
 
-it('drops expired, invalidated, recreated and tampered entries instead of switching', async () => {
+it('drops expired, invalidated, deleted and tampered entries instead of switching', async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'dsh-phalanx-signed-in-state-'))
   const app = createCommunityApplication({
     listen: { host: '127.0.0.1', port: 0 },
@@ -308,7 +313,7 @@ it('drops expired, invalidated, recreated and tampered entries instead of switch
       vi.useRealTimers()
     }
 
-    // A disabled account, and a deleted account recreated under the same name, show as unavailable.
+    // A disabled account, and a deleted account, show as unavailable.
     expect((await login('bob')).status).toBe(303)
     const currentToken = browser.value('dsh-phalanx_session')
     const disabledMarker = markerOf(beforeHtml, 'alice')
@@ -316,7 +321,7 @@ it('drops expired, invalidated, recreated and tampered entries instead of switch
     try {
       await mutations.setDisabled('alice', true)
       await mutations.delete('carol')
-      await mutations.create({ username: 'carol', email: '', password: 'password' })
+      await expect(mutations.create({ username: 'carol', email: '', password: 'password' })).rejects.toMatchObject({ code: 'username-in-use' })
     } finally {
       await mutations.close()
     }
@@ -337,12 +342,9 @@ it('drops expired, invalidated, recreated and tampered entries instead of switch
     expect(retainedIdentity.status).toBe(200)
     expect(await retainedIdentity.json()).toEqual({ username: 'bob', admin: false })
 
-    // Logging in to a recreated same-name account does not replace the old space identity.
-    expect((await login('carol')).status).toBe(303)
-    const recreated = await (await request('/account/signed-in')).json()
-    expect(
-      recreated.accounts.filter((account: { username: string }) => account.username === 'carol').map((account: { status: string }) => account.status),
-    ).toEqual(['current', 'unavailable'])
+    expect((await login('carol')).status).toBe(401)
+    const rememberedAccounts = await (await request('/account/signed-in')).json()
+    expect(rememberedAccounts.accounts.filter((account: { username: string }) => account.username === 'carol')).toMatchObject([{ status: 'unavailable' }])
 
     // A tampered cookie is discarded whole: the login page falls back to the plain form.
     const remembered = browser.value('dsh-phalanx_signed_in_accounts')!
@@ -500,5 +502,137 @@ it('requires the fixed member password and preserves an administrator missing fr
   } finally {
     await app.stop()
     await rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+it('issues sessions for verified members through the same remembered-account limit as local login', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verified-accounts-'))
+  let services!: CommunityAccountContext
+  const app = createCommunityApplication(
+    {
+      listen: { host: '127.0.0.1', port: 0 },
+      sessionSecret: 'verified-member-session-fixture-at-least-32-bytes',
+      runtime: {
+        command: process.execPath,
+        args: [fileURLToPath(new URL('./fixtures/runtime.mjs', import.meta.url))],
+        dataRoot: root,
+        defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'http://127.0.0.1:1' } },
+      },
+    },
+    {
+      compose(context) {
+        services = context
+      },
+    },
+  )
+  const proof = randomUUID(),
+    browser = jar()
+  let verified: CommunityAccountRecord | undefined
+  const external = createServer((req, res) => {
+    if (!verified || req.headers.authorization !== 'Bearer ' + proof) {
+      res.writeHead(401).end()
+      return
+    }
+    void services.issueSession(req, res, verified).catch(() => res.writeHead(403).end())
+  })
+  try {
+    await prepare(root, [], { username: 'root', password: 'fixture' })
+    const origin = await app.start()
+    external.listen(0, '127.0.0.1')
+    await once(external, 'listening')
+    const addr = external.address()
+    if (!addr || typeof addr === 'string') throw Error('Fixture address unavailable')
+    const issue = () =>
+      fetch('http://127.0.0.1:' + addr.port, { method: 'POST', redirect: 'manual', headers: { cookie: browser.header(), authorization: 'Bearer ' + proof } })
+    const created: string[] = []
+    const unsubscribe = services.onAccountCreated(account => {
+      created.push(account.username)
+    })
+    const first = await services.provisionMember({ username: 'external-member' })
+    expect(first.hasLocalPassword).toBe(false)
+    expect(created).toEqual(['external-member'])
+    const database = await openTestDatabase(root)
+    try {
+      await database.query(`CREATE TABLE dsh_phalanx.provision_fixture(username text PRIMARY KEY);
+        ALTER TABLE dsh_phalanx.accounts ADD CONSTRAINT provision_fixture_fk FOREIGN KEY(username)
+        REFERENCES dsh_phalanx.provision_fixture(username) DEFERRABLE INITIALLY DEFERRED NOT VALID`)
+      await expect(services.provisionMember({ username: 'rolled-back' })).rejects.toMatchObject({ sqlState: '23503' })
+      expect(await database.query('SELECT username FROM dsh_phalanx.accounts WHERE username=$1', ['rolled-back'])).toEqual([])
+      expect(created).toEqual(['external-member'])
+      await database.query('ALTER TABLE dsh_phalanx.accounts DROP CONSTRAINT provision_fixture_fk; DROP TABLE dsh_phalanx.provision_fixture')
+    } finally {
+      await database.close()
+    }
+    unsubscribe()
+    const invalidPassword = async (username: string) =>
+      fetch(origin + '/login', {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username, password: 'wrong' }),
+      })
+    const invalid = await invalidPassword(first.username),
+      unknown = await invalidPassword('unknown')
+    expect(invalid.status).toBe(401)
+    expect(await invalid.text()).toEqual(await unknown.text())
+    verified = first
+    const issued = await issue()
+    expect(issued.status).toBe(303)
+    expect(issued.headers.get('location')).toBe('/app/' + first.spaceId + '/')
+    browser.absorb(issued)
+    const identity = () => fetch(origin + '/account/identity', { headers: { cookie: browser.header() } })
+    expect(await (await identity()).json()).toMatchObject({ username: first.username })
+    const mounted = await openCommunityHttpEntry(origin, browser.header())
+    expect(mounted.response.status).toBe(200)
+    expect(mounted.cookie).toContain('dsh_fixture_session=')
+
+    for (let n = 1; n < 10; n++) {
+      verified = await services.provisionMember({ username: 'next-' + n })
+      const next = await issue()
+      expect(next.status).toBe(303)
+      expect(next.headers.get('clear-site-data')).toBe('"storage"')
+      browser.absorb(next)
+    }
+    expect(created).toEqual(['external-member'])
+    verified = await services.provisionMember({ username: 'eleventh' })
+    const full = await issue()
+    expect(full.status).toBe(403)
+    expect(full.headers.getSetCookie()).toEqual([])
+    expect(await (await identity()).json()).toMatchObject({ username: 'next-9' })
+    const accounts = await openTestAccounts(root)
+    try {
+      await accounts.setDisabled(first.username, true)
+    } finally {
+      await accounts.close()
+    }
+    verified = first
+    expect((await issue()).status).toBe(403)
+    let entered!: () => void, release!: () => void
+    const observing = new Promise<void>(resolve => {
+      entered = resolve
+    })
+    const allowed = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let delivered = false
+    services.onAccountCreated(async () => {
+      entered()
+      await allowed
+      delivered = true
+    })
+    const inserting = services.provisionMember({ username: 'last-member', password: 'fixture' })
+    const stopping = app.stop().then(() => delivered)
+    try {
+      await Promise.all([inserting, observing])
+    } finally {
+      release()
+    }
+    expect(await stopping).toBe(true)
+    await expect(services.provisionMember({ username: 'after-stop' })).rejects.toThrow('stopped')
+  } finally {
+    external.closeAllConnections()
+    await new Promise<void>(done => external.close(() => done()))
+    await app.stop()
+    await rm(root, { recursive: true, force: true })
   }
 })

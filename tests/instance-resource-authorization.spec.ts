@@ -30,6 +30,7 @@ function fixture() {
     admin: true,
     disabled: false,
     groupId: 'admin',
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

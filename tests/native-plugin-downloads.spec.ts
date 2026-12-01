@@ -4,7 +4,7 @@ import { SignedPluginDownloadTokens } from '../src/adapters/plugin-download-toke
 
 it('binds retained checked bytes to the current member and permits an unpublished preinstall', async () => {
   const actor = { username: 'alice', spaceId: 'alice-space', sessionEpoch: 1 }
-  const account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', email: '', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const plugin = {
     packageName: 'sample',
     version: '1.0.0',
@@ -32,7 +32,7 @@ it('binds retained checked bytes to the current member and permits an unpublishe
 
 it('rejects expiry, revoked account identity, stale bytes and incompatible or removing entries', async () => {
   const actor = { username: 'alice', spaceId: 'alice-space', sessionEpoch: 1 }
-  let account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', email: '', createdAt: 0, updatedAt: 0 },
+  let account = { ...actor, admin: false, disabled: false, groupId: 'ordinary', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 },
     now = 1000
   const plugin = {
     packageName: 'sample',

@@ -24,7 +24,7 @@ export function injectedCandidateApplication(config: TestCommunityConfig, option
     if (config.runtime.container) throw Error('Installed candidate is required for injected container acceptance')
     return createCommunityApplication(config, {
       ...(options.testOnlyWebToolsUpstreamBaseUrl === undefined ? {} : { testOnlyWebToolsUpstreamBaseUrl: options.testOnlyWebToolsUpstreamBaseUrl }),
-      ...(options.testOnlyDenyUsage ? { testOnlyUsageDecision: { allow: () => false } } : {}),
+      ...(options.testOnlyDenyUsage ? { usageDecision: { admit: () => ({ allowed: false }) } } : {}),
     })
   }
   const build = JSON.parse(readFileSync(join(installed, 'build-info.json'), 'utf8')) as { commit: string; platform: string }
@@ -35,7 +35,7 @@ export function injectedCandidateApplication(config: TestCommunityConfig, option
 let app;
 process.on('SIGTERM',async()=>{try{await app?.stop();process.exit(0)}catch{process.exit(1)}});
 process.once('message',async({config,options})=>{try{
-app=createCommunityApplication(config,{...(options.testOnlyWebToolsUpstreamBaseUrl===undefined?{}:{testOnlyWebToolsUpstreamBaseUrl:options.testOnlyWebToolsUpstreamBaseUrl}),...(options.testOnlyDenyUsage?{testOnlyUsageDecision:{allow:()=>false}}:{})});
+app=createCommunityApplication(config,{...(options.testOnlyWebToolsUpstreamBaseUrl===undefined?{}:{testOnlyWebToolsUpstreamBaseUrl:options.testOnlyWebToolsUpstreamBaseUrl}),...(options.testOnlyDenyUsage?{usageDecision:{admit:()=>({allowed:false})}}:{})});
 process.send({origin:await app.start()});
 }catch{process.send({error:true});process.exit(1)}});`
   let stop: (() => Promise<void>) | undefined

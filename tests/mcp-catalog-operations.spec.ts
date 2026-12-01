@@ -10,8 +10,30 @@ import { asyncMcpFacts } from './fixtures/async-mcp-facts.js'
 function fixture(runtime?: import('../src/ports/mcp-services.js').McpRuntimePort, synchronize: () => Promise<void> = async () => {}) {
   let state: McpState = { services: [], grants: {} }
   const accounts = [
-    { username: 'admin', spaceId: 'admin', admin: true, groupId: 'admins', disabled: false, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 },
-    { username: 'member', spaceId: 'member', admin: false, groupId: 'members', disabled: false, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 },
+    {
+      username: 'admin',
+      spaceId: 'admin',
+      admin: true,
+      groupId: 'admins',
+      disabled: false,
+      sessionEpoch: 0,
+      hasLocalPassword: true,
+      email: '',
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      username: 'member',
+      spaceId: 'member',
+      admin: false,
+      groupId: 'members',
+      disabled: false,
+      sessionEpoch: 0,
+      hasLocalPassword: true,
+      email: '',
+      createdAt: 0,
+      updatedAt: 0,
+    },
   ]
   const presets: McpPreset[] = [
     {

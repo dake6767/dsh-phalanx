@@ -9,7 +9,7 @@ it('validates access templates, protects platform environment and reports upstre
   let admin = true,
     entry = 'main'
   const service = new PluginAccessAdministration(
-    { get: async () => ({ ...actor, admin, email: '', groupId: 'admins', disabled: false, createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin, hasLocalPassword: true, email: '', groupId: 'admins', disabled: false, createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [
         {

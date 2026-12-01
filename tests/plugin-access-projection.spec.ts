@@ -91,6 +91,7 @@ it('keeps native access snapshots free of literal secrets while still detecting 
       disabled: false,
       admin: false,
       groupId: 'group',
+      hasLocalPassword: true,
       email: '',
       createdAt: 0,
       updatedAt: 0,

@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest'
+import { manualSignal } from './support/manual-signal.js'
+import { expect, it, vi } from 'vitest'
 import { UsagePolicy } from '../src/use-cases/usage-policy.js'
-import type { UsageEntry, UsageModelBucket } from '../src/domain/usage-record.js'
+import type { UsageEntry, UsageModelBucket, UsageResult } from '../src/domain/usage-record.js'
 it('fixes the starting group, records only usage metadata and finishes each attempt once', async () => {
   let now = 1000
   const rows: UsageEntry[] = [],
@@ -36,7 +37,7 @@ it('fixes the starting group, records only usage metadata and finishes each atte
   )
   const member = { username: 'member', groupId: 'initial' }
   const capability = { kind: 'plugin-upstream' as const, id: 'fixture-plugin', operation: 'search', privateBody: 'PRIVATE' }
-  const attempt = policy.begin(member, capability)
+  const attempt = await policy.begin(member, capability)
   expect(attempt.allowed).toBe(true)
   member.groupId = 'changed'
   capability.operation = 'changed'
@@ -88,9 +89,9 @@ it('returns a neutral denial and retains it under an injected policy, with deter
     },
     { now: () => now },
     { get: async () => undefined },
-    { allow: () => false },
+    { admit: () => ({ allowed: false }) },
   )
-  const attempt = policy.begin({ username: 'admin', groupId: 'admin' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' })
+  const attempt = await policy.begin({ username: 'admin', groupId: 'admin' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' })
   expect(attempt.allowed).toBe(false)
   now = 100
   await attempt.finish({ outcome: 'denied', reason: 'policy', httpStatus: 403 })
@@ -104,7 +105,18 @@ it('restricts views and retention to current administrators and cleans on settin
     days = 180,
     scheduled!: () => void,
     stopped = false
-  const current = { username: 'admin', spaceId: 's', sessionEpoch: 0, groupId: 'admin', admin: true, disabled: false, email: '', createdAt: 0, updatedAt: 0 }
+  const current = {
+    username: 'admin',
+    spaceId: 's',
+    sessionEpoch: 0,
+    groupId: 'admin',
+    admin: true,
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const actor = { username: 'admin', spaceId: 's', sessionEpoch: 0 }
   let rows: UsageEntry[] = []
   const policy = new UsagePolicy(
@@ -146,7 +158,9 @@ it('restricts views and retention to current administrators and cleans on settin
     },
   )
   await policy.start()
-  await policy.begin({ username: 'admin', groupId: 'admin' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' }).finish({ outcome: 'succeeded' })
+  await (
+    await policy.begin({ username: 'admin', groupId: 'admin' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' })
+  ).finish({ outcome: 'succeeded' })
   expect(await policy.settings(actor)).toEqual({ retentionDays: 180 })
   now = 8 * 86400000
   expect(await policy.saveRetention(actor, { retentionDays: 7 })).toEqual({ retentionDays: 7 })
@@ -164,7 +178,9 @@ it('restricts views and retention to current administrators and cleans on settin
   current.disabled = true
   await expect(async () => await policy.view(actor, {})).rejects.toThrow('Sign in is required')
   current.disabled = false
-  await policy.begin({ username: 'member', groupId: 'g' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' }).finish({ outcome: 'succeeded' })
+  await (
+    await policy.begin({ username: 'member', groupId: 'g' }, { kind: 'plugin-upstream', id: 'fixture', operation: 'search' })
+  ).finish({ outcome: 'succeeded' })
   now += 8 * 86400000
   scheduled()
   await policy.stop()
@@ -200,13 +216,13 @@ it('fixes model hour and group at start, retains partial usage and distinguishes
   }
   const policy = new UsagePolicy(records, { now: () => now }, { get: async () => undefined })
   const member = { username: 'member', groupId: 'before' }
-  const attempt = policy.begin(member, { kind: 'model', id: 'model', operation: 'messages' })
+  const attempt = await policy.begin(member, { kind: 'model', id: 'model', operation: 'messages' })
   member.groupId = 'after'
   now = 3600001
   await attempt.finish({ outcome: 'failed', tokens: { input: 10, output: null, cacheRead: 2, cacheWrite: 3, reasoning: null }, usageUnknown: true })
   await attempt.finish({ outcome: 'succeeded' })
-  const denied = new UsagePolicy(records, { now: () => now }, { get: async () => undefined }, { allow: () => false })
-  await denied.begin(member, { kind: 'model', id: 'model', operation: 'messages' }).finish({ outcome: 'denied' })
+  const denied = new UsagePolicy(records, { now: () => now }, { get: async () => undefined }, { admit: () => ({ allowed: false }) })
+  await (await denied.begin(member, { kind: 'model', id: 'model', operation: 'messages' })).finish({ outcome: 'denied' })
   expect(buckets).toEqual([
     {
       username: 'member',
@@ -242,6 +258,7 @@ it('accepts only currently held skill reports with server day and group, bounded
     groupId: 'current',
     admin: false,
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -280,7 +297,7 @@ it('accepts only currently held skill reports with server day and group, bounded
     { now: () => now },
     { get: async () => current },
     {
-      allow() {
+      admit() {
         throw Error('Reports must not request admission')
       },
     },
@@ -364,7 +381,7 @@ it('drains admitted attempts and their pending writes before shutdown, and share
     { now: () => 1000 },
     { get: async () => undefined },
   )
-  const attempt = policy.begin({ username: 'member', groupId: 'before' }, { kind: 'mcp', id: 'docs', operation: 'read' })
+  const attempt = await policy.begin({ username: 'member', groupId: 'before' }, { kind: 'mcp', id: 'docs', operation: 'read' })
   let stopped = false
   const stopping = Promise.resolve(policy.stop()).then(() => {
     stopped = true
@@ -379,4 +396,82 @@ it('drains admitted attempts and their pending writes before shutdown, and share
   await finished
   await stopping
   expect(stopped).toBe(true)
+})
+
+it('drains concurrent admissions and reports each admitted call once even when its observer fails', async () => {
+  const admission = manualSignal()
+  const release = manualSignal()
+  const entered = manualSignal()
+  const reports: [string, UsageResult][] = []
+  const append = vi.fn<(entry: UsageEntry) => Promise<void>>().mockResolvedValue(undefined)
+  const policy = new UsagePolicy(
+    {
+      append,
+      retentionDays: async () => 180,
+      prune: async () => {},
+      appendReported: vi.fn(),
+      reported: vi.fn(),
+      appendModel: vi.fn(),
+      models: vi.fn(),
+      saveRetention: vi.fn(),
+      view: vi.fn(),
+    },
+    { now: () => 1000 },
+    { get: async () => undefined },
+    {
+      async admit(member) {
+        await admission.promise
+        if (member.username === 'declined') return { allowed: false }
+        return new (class {
+          readonly allowed = true as const
+          readonly username = member.username
+          async finish(result: UsageResult) {
+            reports.push([this.username, result])
+            if (reports.length === 2) entered.resolve()
+            await release.promise
+            if (this.username === 'interrupted') throw Error('Observer unavailable')
+          }
+        })()
+      },
+    },
+  )
+  const pending = ['complete', 'interrupted', 'declined'].map(username =>
+    policy.begin({ username, groupId: 'group' }, { kind: 'mcp', id: 'docs', operation: 'read' }),
+  )
+  let stopped = false
+  const stopping = policy.stop().then(() => {
+    stopped = true
+  })
+  await Promise.resolve()
+  expect(stopped).toBe(false)
+  admission.resolve()
+  const attempts = await Promise.all(pending)
+  expect(attempts.map(attempt => attempt.allowed)).toEqual([true, true, false])
+  const outcomes: UsageResult[] = [
+    { outcome: 'succeeded', httpStatus: 200 },
+    { outcome: 'failed', reason: 'cancelled' },
+    { outcome: 'denied', reason: 'policy' },
+  ]
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const finishing = attempts.map((attempt, i) => {
+      const first = attempt.finish(outcomes[i]!)
+      expect(attempt.finish({ outcome: 'failed' })).toBe(first)
+      return first
+    })
+    await entered.promise
+    expect(stopped).toBe(false)
+    release.resolve()
+    await Promise.all(finishing)
+    await stopping
+    expect(reports).toEqual([
+      ['complete', outcomes[0]],
+      ['interrupted', outcomes[1]],
+    ])
+    expect(append.mock.calls.map(([entry]) => entry.outcome).sort()).toEqual(['denied', 'failed', 'succeeded'])
+    expect(warning).toHaveBeenCalledTimes(1)
+  } finally {
+    release.resolve()
+    warning.mockRestore()
+  }
 })

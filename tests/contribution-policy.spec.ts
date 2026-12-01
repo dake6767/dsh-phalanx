@@ -18,6 +18,7 @@ const actor = {
   admin: true,
   disabled: false,
   groupId: 'admins',
+  hasLocalPassword: true,
   email: '',
   createdAt: 0,
   updatedAt: 0,

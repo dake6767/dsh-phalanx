@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, inject } from 'vitest'
 import { backupUpgradeDatabase, restoreUpgradeDatabase, inspectUpgradeDatabase, type UpgradeDatabaseTools } from '../src/adapters/platform-upgrade-database.js'
-import { openTestDatabase, testDatabaseConfigFile } from './support/community-application.js'
+import { communitySchemaInventory } from '../src/adapters/community-schemas.js'
+import { createCommunityApplication, openTestDatabase, testDatabaseConfigFile } from './support/community-application.js'
 import { cleanupOwned } from './fixtures/owned-cleanup.js'
 
 it('sizes only registered schemas and records absent target namespaces without exposing credentials', async () => {
@@ -95,18 +96,48 @@ it('restores all registered schema rows and versions, removes committed new obje
   const configFile = testDatabaseConfigFile(root),
     connection = FilePlatformDatabaseConfig.open(configFile, root).connection
   const pool = new Pool({ ...connection, user: connection.username })
+  const schemas = [
+    {
+      name: 'isolated_probe',
+      migrations: [
+        {
+          version: 1,
+          name: 'retained records',
+          sql: `CREATE TABLE isolated_probe.retained(id integer PRIMARY KEY,value text); INSERT INTO isolated_probe.retained VALUES(1,'original');`,
+        },
+      ],
+    },
+  ]
+  const app = createCommunityApplication(
+    {
+      listen: { host: '127.0.0.1', port: 0 },
+      sessionSecret: 'archive-composition-fixture-at-least-32-bytes',
+      runtime: {
+        dataRoot: root,
+        command: process.execPath,
+        args: [],
+        defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'http://127.0.0.1:1' } },
+      },
+    },
+    { schemas },
+  )
   mkdirSync(archive, { mode: 0o700 })
   try {
+    await app.start()
+    await app.stop()
     await database.query(`INSERT INTO dsh_phalanx.native_feature_group_settings(group_id,disabled_ids,row_revision)
       VALUES('admin',ARRAY['future-feature','terminal'],'native-feature-fixture');
-      CREATE SCHEMA isolated_probe;
-      CREATE TABLE isolated_probe.schema_migrations(version integer PRIMARY KEY);
-      INSERT INTO isolated_probe.schema_migrations VALUES(1);
-      CREATE TABLE isolated_probe.retained(id integer PRIMARY KEY,value text);
-      INSERT INTO isolated_probe.retained VALUES(1,'original');
       CREATE SCHEMA empty_probe; CREATE SCHEMA unrelated; CREATE TABLE unrelated.retained(value text); INSERT INTO unrelated.retained VALUES('outside');`)
     await database.close()
-    const facts = await inspectUpgradeDatabase(configFile, root, ['dsh_phalanx', 'isolated_probe', 'empty_probe', 'new_namespace'])
+    const target = communitySchemaInventory([
+      ...schemas,
+      ...['empty_probe', 'new_namespace'].map(name => ({ name, migrations: [{ version: 1, name: 'initial', sql: '' }] })),
+    ])
+    const facts = await inspectUpgradeDatabase(
+      configFile,
+      root,
+      target.map(schema => schema.name),
+    )
     const receipt = await backupUpgradeDatabase(configFile, root, facts, archive, archiveTools())
     await pool.query(`UPDATE dsh_phalanx.native_feature_group_settings SET disabled_ids='{}',row_revision='changed';
       UPDATE isolated_probe.retained SET value='changed'; INSERT INTO isolated_probe.schema_migrations VALUES(2);
@@ -128,6 +159,7 @@ it('restores all registered schema rows and versions, removes committed new obje
     expect((await pool.query('SELECT * FROM unrelated.retained')).rows).toEqual([{ value: 'outside' }])
   } finally {
     await cleanupOwned(
+      () => app.stop(),
       () => database.close(),
       () => pool.end(),
       async () => rmSync(root, { recursive: true, force: true }),

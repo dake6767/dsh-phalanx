@@ -122,7 +122,18 @@ describe('community account persistence on PostgreSQL', () => {
     await store.createFirstAdmin({ username: 'admin', email: 'admin@example.test', password: 'admin-password' })
     const member = await store.create({ username: 'member', email: 'member@example.test', password: 'member-password' })
     expect(member.admin).toBe(false)
-    expect(Object.keys(member).sort()).toEqual(['admin', 'createdAt', 'disabled', 'email', 'groupId', 'sessionEpoch', 'spaceId', 'updatedAt', 'username'])
+    expect(Object.keys(member).sort()).toEqual([
+      'admin',
+      'createdAt',
+      'disabled',
+      'email',
+      'groupId',
+      'hasLocalPassword',
+      'sessionEpoch',
+      'spaceId',
+      'updatedAt',
+      'username',
+    ])
     await close(store)
     const reopened = await open()
     expect((await reopened.get('admin'))?.admin).toBe(true)
@@ -185,7 +196,7 @@ describe('community account persistence on PostgreSQL', () => {
     expect((await first.list()).filter(account => account.admin && !account.disabled)).toHaveLength(1)
   })
 
-  it('preserves retired spaces while recreating an account with a fresh identity', async () => {
+  it('preserves retired spaces while reserving their usernames and allocating fresh identities', async () => {
     const store = await open()
     await store.createFirstAdmin({ username: 'admin', email: 'admin@example.test', password: 'password' })
     const original = await store.create({ username: 'member', email: 'member@example.test', password: 'password' })
@@ -197,10 +208,11 @@ describe('community account persistence on PostgreSQL', () => {
     await close(store)
     const reopened = await open()
     expect(await reopened.bootstrapComplete()).toBe(true)
-    const replacement = await reopened.create({ username: 'member', email: 'new@example.test', password: 'new-password' })
+    await expect(reopened.create({ username: 'member', email: '', password: 'new-password' })).rejects.toMatchObject({ code: 'username-in-use' })
+    const replacement = await reopened.create({ username: 'successor', email: 'new@example.test', password: 'new-password' })
     expect(replacement.spaceId).not.toBe(original.spaceId)
-    expect(await reopened.getSpace('member')).toEqual({ spaceId: replacement.spaceId, storageKey: `_spaces/${replacement.spaceId}` })
-    expect((await reopened.list()).map(account => account.username)).toEqual(['admin', 'member'])
+    expect(await reopened.getSpace('successor')).toEqual({ spaceId: replacement.spaceId, storageKey: `_spaces/${replacement.spaceId}` })
+    expect((await reopened.list()).map(account => account.username)).toEqual(['admin', 'successor'])
   })
 
   it('rejects case-insensitive duplicate email and invalid member input without adding accounts', async () => {

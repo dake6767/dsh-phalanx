@@ -2,6 +2,7 @@ import type {
   UsageCapability,
   UsageEntry,
   UsageMember,
+  UsageResult,
   UsageQuery,
   UsageRecordsView,
   UsageModelBucket,
@@ -22,7 +23,13 @@ export interface UsageRecordsPort {
   saveRetention(days: number): Promise<void>
   view(query: UsageQuery): Promise<UsageRecordsView>
 }
+export type UsageAdmission = { readonly allowed: false } | { readonly allowed: true; readonly finish?: (result: UsageResult) => void | Promise<void> }
+export interface UsageAttempt {
+  readonly allowed: boolean
+  finish(result: UsageResult): Promise<void>
+}
+
 /** Supplied programmatically; deployments have no setting that changes the default admission. */
 export interface UsageDecisionPort {
-  allow(member: UsageMember, capability: UsageCapability): boolean
+  admit(member: UsageMember, capability: UsageCapability): UsageAdmission | Promise<UsageAdmission>
 }

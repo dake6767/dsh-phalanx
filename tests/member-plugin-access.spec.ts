@@ -83,6 +83,7 @@ it('projects the real grant-selection union once and drops access when publicati
         disabled: false,
         admin: false,
         groupId: 'g',
+        hasLocalPassword: true,
         email: '',
         createdAt: 0,
         updatedAt: 0,
@@ -123,7 +124,18 @@ it('projects the real grant-selection union once and drops access when publicati
 })
 
 it('projects only literal startup environment for successful native deliveries still present in the real inventory', async () => {
-  const account = { username: 'member', spaceId: 'space', sessionEpoch: 0, disabled: false, admin: false, groupId: 'g', email: '', createdAt: 0, updatedAt: 0 }
+  const account = {
+    username: 'member',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    disabled: false,
+    admin: false,
+    groupId: 'g',
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   let delivered = false,
     localCopy = false,
     source: 'selected' | 'preinstall' = 'selected'
@@ -187,7 +199,18 @@ it('binds managed and native dependency templates to one declared ready generati
     bundlePatch: '',
     dependencies: {},
   }
-  const account = { username: 'member', spaceId: 'space', sessionEpoch: 0, disabled: false, admin: false, groupId: 'g', email: '', createdAt: 0, updatedAt: 0 }
+  const account = {
+    username: 'member',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    disabled: false,
+    admin: false,
+    groupId: 'g',
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   let managed = [plugin],
     version = {
       id: 'first',
@@ -277,6 +300,7 @@ it.each(['controlled', 'selected', 'preinstall', 'expert'] as const)(
       disabled: false,
       admin: false,
       groupId: 'g',
+      hasLocalPassword: true,
       email: '',
       createdAt: 0,
       updatedAt: 0,
@@ -347,7 +371,18 @@ it.each(['controlled', 'selected', 'preinstall', 'expert'] as const)(
 )
 
 it('projects a locked catalog resource only for an exact member delivery and retained native archive', async () => {
-  const account = { username: 'member', spaceId: 'space', sessionEpoch: 0, disabled: false, admin: false, groupId: 'g', email: '', createdAt: 0, updatedAt: 0 }
+  const account = {
+    username: 'member',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    disabled: false,
+    admin: false,
+    groupId: 'g',
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const plugin = {
     packageName: 'adapted',
     version: '1.0.0',
@@ -559,6 +594,7 @@ it('keeps the locked environment binding of an exact catalog predecessor during 
           disabled: false,
           admin: false,
           groupId: 'g',
+          hasLocalPassword: true,
           email: '',
           createdAt: 0,
           updatedAt: 0,

@@ -12,6 +12,7 @@ function fixture(runtime?: import('../src/ports/mcp-services.js').McpRuntimePort
     groupId: username === 'admin' ? 'admins' : 'members',
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -390,7 +391,7 @@ it('keeps reset services out of runtime projection until a valid configuration i
     grants: { admins: ['p-reset'] },
   }
   const actor = { username: 'admin', spaceId: 'admin', sessionEpoch: 0 }
-  const account = { ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const service = new McpServices(
     {
       get: async () => account,

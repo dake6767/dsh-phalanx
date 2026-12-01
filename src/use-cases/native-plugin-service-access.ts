@@ -106,17 +106,16 @@ export class NativePluginServiceAccess {
     return { account, instance }
   }
 
-  async register<T>(
-    scope: NativePluginServiceScope,
-    token: string,
-    signal: AbortSignal,
-    register: (grant: ServiceGrant, onAbort: (cleanup: () => void) => void) => ReturnType<CommunityAccountRegistration<T>>,
-  ): Promise<T> {
+  async admission(scope: NativePluginServiceScope, token: string, signal: AbortSignal) {
     const revision = this.deps.revision()
     const { account, instance } = await this.authenticate(scope, token)
     const grant = await this.resolve(scope, account, instance, signal)
     if (grant.binding !== scope.binding) throw denied()
-    return await this.commit(account, instance, revision, signal, (_current, onAbort) => register(grant, onAbort))
+    return {
+      grant,
+      register: <T>(attach: (onAbort: (cleanup: () => void) => void) => ReturnType<CommunityAccountRegistration<T>>) =>
+        this.commit<T>(account, instance, revision, signal, (_current, onAbort) => attach(onAbort)),
+    }
   }
 
   private async commit<T>(

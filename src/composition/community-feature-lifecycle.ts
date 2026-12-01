@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { FilePlatformVoiceAssets } from '../adapters/platform-voice-assets.js'
 import { PlatformDatabase } from '../adapters/platform-database.js'
+import { communitySchemas } from '../adapters/community-schemas.js'
+import type { PlatformSchema } from '../adapters/platform-schema-registry.js'
 import { FilePlatformDatabaseConfig } from '../adapters/platform-database-config.js'
 import { prepareDatabaseSwitchRecovery } from '../adapters/platform-database-switch-recovery.js'
 import { preparePlatformKeyRecovery } from '../adapters/platform-key-recovery.js'
@@ -39,10 +41,10 @@ export async function startCommunityFeatures(...features: readonly { start(): Pr
   for (const feature of features) await feature.start()
 }
 
-export function openCommunityDatabase(configFile: string | undefined, dataRoot: string): PlatformDatabase {
+export function openCommunityDatabase(configFile: string | undefined, dataRoot: string, schemas?: readonly PlatformSchema[]): PlatformDatabase {
   const path = configFile ?? '/etc/dsh-phalanx/database.json'
   prepareDatabaseSwitchRecovery(path, dataRoot)
   preparePlatformKeyRecovery(path, dataRoot)
   const saved = FilePlatformDatabaseConfig.open(path, dataRoot)
-  return new PlatformDatabase(saved.connection, saved.security)
+  return new PlatformDatabase(saved.connection, saved.security, communitySchemas(schemas))
 }

@@ -34,7 +34,7 @@ it.skipIf(!runtimeSettings.containerImage)(
       preparer = new RuntimeDependencyPreparer(process, artifacts)
     const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
     const dependencies = new RuntimeDependencies(
-      { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+      { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
       storage.store,
       preparer,
       { now: () => Date.now() },

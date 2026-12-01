@@ -11,6 +11,7 @@ function setup(initialOrigin?: string) {
     sessionEpoch: 0,
     groupId: 'members',
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     admin: false,
     createdAt: 0,

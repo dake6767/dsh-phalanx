@@ -11,7 +11,7 @@ function bench(failPublication = false) {
   let serial = 0
   let admin = true
   let publishedRevision = 0
-  const accounts = { get: async () => ({ ...actor, admin, groupId: 'admin', email: '', disabled: false, createdAt: 0, updatedAt: 0 }) }
+  const accounts = { get: async () => ({ ...actor, admin, groupId: 'admin', hasLocalPassword: true, email: '', disabled: false, createdAt: 0, updatedAt: 0 }) }
   const models = new SharedModelAdministration(accounts, {
     read: () => state,
     save: async next => {

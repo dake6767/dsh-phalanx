@@ -9,7 +9,7 @@ import { asyncMcpFacts } from './fixtures/async-mcp-facts.js'
 
 function fixture() {
   const actor = { username: 'admin', spaceId: 'admin', sessionEpoch: 0 }
-  const account = { ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const candidate: McpService = {
     name: 'p-candidate',
     generation: 2,

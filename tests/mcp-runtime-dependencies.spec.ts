@@ -47,7 +47,7 @@ it('migrates shared MCP preparation without credentials and keeps its prepared v
   const rows = new Map<string, RuntimeDependency>(),
     inputs: unknown[] = []
   const dependencies = new RuntimeDependencies(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       view: { list: () => [...rows.values()], version: () => JSON.stringify([...rows.values()]) },
       list: async () => [...rows.values()],
@@ -128,7 +128,7 @@ it('keeps the active catalog dependency during candidate preparation and activat
       entered = resolve
     })
   const dependencies = new RuntimeDependencies(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       view: { list: () => [...rows.values()], version: () => JSON.stringify([...rows.values()]) },
       list: async () => [...rows.values()],
@@ -219,7 +219,7 @@ it('keeps the active catalog dependency during candidate preparation and activat
 it('keeps a catalog candidate private when the previous remote service has no dependency', async () => {
   const rows = new Map<string, RuntimeDependency>()
   const dependencies = new RuntimeDependencies(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       view: { list: () => [...rows.values()], version: () => JSON.stringify([...rows.values()]) },
       list: async () => [...rows.values()],

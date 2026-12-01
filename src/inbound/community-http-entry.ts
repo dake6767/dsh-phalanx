@@ -3,17 +3,23 @@ import { platformError } from '../domain/platform-copy.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleCommunityFailure } from './community-errors.js'
 import { sendText } from './http-response.js'
+import type { CommunityExtensionRoutes } from './community-extension-routes.js'
 import { assertCommunityOrigin } from './community-request.js'
 import { communityBootstrapPage, communityLoginPage } from './community-account-pages.js'
 
-export function protectCommunityEntry(dispatch: (request: IncomingMessage, response: ServerResponse) => Promise<void>, origin: () => URL) {
+export function protectCommunityEntry(
+  dispatch: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+  origin: () => URL,
+  extensions?: CommunityExtensionRoutes,
+  loginPage = communityLoginPage,
+) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     let path: string | undefined
     try {
       const url = new URL(request.url ?? '/', origin())
       path = url.pathname
-      // Public registration is outside the first release.
-      if (['/register', '/signup'].includes(url.pathname)) {
+      const extension = extensions?.match(request.method, path)
+      if (!extension && ['/register', '/signup'].includes(path)) {
         sendText(response, 404, 'Not Found')
         return
       }
@@ -21,7 +27,8 @@ export function protectCommunityEntry(dispatch: (request: IncomingMessage, respo
         request.method === 'GET' &&
         request.headers['sec-fetch-mode'] === 'navigate' &&
         request.headers['sec-fetch-dest'] === 'document' &&
-        (url.pathname === '/' ||
+        ((extension?.access === 'public' && extension.allowExternalNavigation === true) ||
+          url.pathname === '/' ||
           url.pathname === '/bootstrap' ||
           url.pathname === '/recovery' ||
           url.pathname.startsWith('/service-preview/') ||
@@ -30,11 +37,12 @@ export function protectCommunityEntry(dispatch: (request: IncomingMessage, respo
       await dispatch(request, response)
     } catch (error) {
       const { locale, preference } = requestLanguage(request)
-      const page = path === '/login' ? communityLoginPage : path === '/bootstrap' ? communityBootstrapPage : undefined
+      const page = path === '/login' ? loginPage : path === '/bootstrap' ? communityBootstrapPage : undefined
       handleCommunityFailure(
         response,
         error,
-        path?.startsWith('/admin/api/') === true ||
+        (path !== undefined && extensions?.match(request.method, path) !== undefined) ||
+          path?.startsWith('/admin/api/') === true ||
           (path === '/bootstrap' && request.method === 'POST' && request.headers.accept?.includes('application/json') === true),
         page ? detail => page(platformError(locale, detail), locale, preference) : undefined,
       )

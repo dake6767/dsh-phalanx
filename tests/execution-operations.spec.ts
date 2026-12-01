@@ -7,7 +7,7 @@ import { PlatformExecution } from '../src/use-cases/platform-execution.js'
 import { DEFAULT_EXECUTION_LIMITS } from '../src/domain/execution-control.js'
 it('runs trials as the current administrator in their own space and preserves blocked-call output', async () => {
   const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   let limits = DEFAULT_EXECUTION_LIMITS,
     prepared = '',
     executed = false

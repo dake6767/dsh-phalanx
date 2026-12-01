@@ -264,6 +264,7 @@ export default function CommunityAccountsPage({ session }: { session?: Community
                             <div>
                               <div className="person-name">
                                 <strong>{account.username}</strong>
+                                {!account.hasLocalPassword && <span>{t('No local password')}</span>}
                                 {account.admin ? (
                                   <Chip size="sm" variant="soft" color="accent">
                                     {t('Admin')}
@@ -332,9 +333,11 @@ export default function CommunityAccountsPage({ session }: { session?: Community
                                     }
                                   }}
                                 >
-                                  <Dropdown.Item id="switch-dsh" isDisabled={account.disabled} textValue={t('Switch to this member’s DSH')}>
-                                    <Label>{t('Switch to this member’s DSH')}</Label>
-                                  </Dropdown.Item>
+                                  {account.hasLocalPassword && (
+                                    <Dropdown.Item id="switch-dsh" isDisabled={account.disabled} textValue={t('Switch to this member’s DSH')}>
+                                      <Label>{t('Switch to this member’s DSH')}</Label>
+                                    </Dropdown.Item>
+                                  )}
                                   <Dropdown.Item
                                     id="disabled"
                                     isDisabled={lastAdmin}
@@ -342,8 +345,17 @@ export default function CommunityAccountsPage({ session }: { session?: Community
                                   >
                                     <Label>{t(account.disabled ? 'Enable {username}' : 'Disable {username}', { username: account.username })}</Label>
                                   </Dropdown.Item>
-                                  <Dropdown.Item id="password" textValue={t('Reset password for {username}', { username: account.username })}>
-                                    <Label>{t('Reset password for {username}', { username: account.username })}</Label>
+                                  <Dropdown.Item
+                                    id="password"
+                                    textValue={t(account.hasLocalPassword ? 'Reset password for {username}' : 'Set local password for {username}', {
+                                      username: account.username,
+                                    })}
+                                  >
+                                    <Label>
+                                      {t(account.hasLocalPassword ? 'Reset password for {username}' : 'Set local password for {username}', {
+                                        username: account.username,
+                                      })}
+                                    </Label>
                                   </Dropdown.Item>
                                   <Dropdown.Item
                                     id="role"

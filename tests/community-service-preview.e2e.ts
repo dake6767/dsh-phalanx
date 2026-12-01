@@ -252,7 +252,7 @@ it.each([false, true])(
           moduleFailure === 'initialization'
             ? platformPluginClient.replace('function MarketPanel(){', "throw Error('fixture market initialization');function MarketPanel(){")
             : platformPluginClient.replace('function MarketPanel(){', "function MarketPanel(){throw Error('fixture market render');")
-        await route.fulfill({ response, body: body.replace(platformPluginClient, client) })
+        await route.fulfill({ response, body: body.replace(platformPluginClient, () => client) })
       })
       for (const failure of ['initialization', 'render']) {
         moduleFailure = failure

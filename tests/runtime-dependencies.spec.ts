@@ -18,7 +18,7 @@ function fixture(changed: () => Promise<void> = async () => {}) {
   const collected: string[][] = []
   const references: RuntimeDependencyReference[] = []
   const service = new RuntimeDependencies(
-    { get: async () => ({ ...actor, admin: administrator, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: administrator, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       view: { list: () => structuredClone([...rows.values()]), version: () => String(revision) },
       list: async () => structuredClone([...rows.values()]),
@@ -453,7 +453,7 @@ it.each([false, true])('preserves committed publication facts through stop and r
     expect.soft(f.rows.get('office')).toEqual(committed)
     expect(f.service.preparing(['office'])).toBe(false)
     reopened = new RuntimeDependencies(
-      { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }) },
+      { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admins', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
       {
         view: { list: () => [...f.rows.values()], version: () => '0' },
         list: async () => [...f.rows.values()],

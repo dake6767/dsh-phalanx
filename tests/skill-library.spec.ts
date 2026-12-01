@@ -5,7 +5,7 @@ import type { LibrarySkill } from '../src/domain/skill-library.js'
 
 it('previews imported content before confirming a unique unpublished skill and replacing its current version', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  const account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  const account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   const rows = new Map<string, LibrarySkill>()
   let serial = 0
   const service = new SkillLibrary(
@@ -52,7 +52,7 @@ it('previews imported content before confirming a unique unpublished skill and r
 
 it('requires current administrator identity and fresh impact, expires previews and confirms removal', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   let now = 0,
     serial = 0
   const rows = new Map<string, LibrarySkill>()
@@ -102,7 +102,7 @@ it('requires current administrator identity and fresh impact, expires previews a
 
 it('cancels in-flight intake on shutdown and never retains content after identity revocation', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   let entered!: () => void, finish!: () => void
   const started = new Promise<void>(resolve => {
       entered = resolve
@@ -171,6 +171,7 @@ it('preserves a contribution maintainer through administrator replacement and al
     admin: true,
     disabled: false,
     groupId: 'admins',
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
@@ -241,7 +242,7 @@ it('preserves a contribution maintainer through administrator replacement and al
 
 it('validates administrator dependency references, records them in the skill revision and preserves them on content replacement', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 },
-    account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+    account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
   let row: LibrarySkill | undefined = { name: 'example', description: 'Example', hash: 'first', published: false, importedAt: 0 }
   const service = new SkillLibrary(
     { get: async () => account },

@@ -21,6 +21,7 @@ function fixture(catalog: readonly McpPreset[] = []) {
     admin: true,
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

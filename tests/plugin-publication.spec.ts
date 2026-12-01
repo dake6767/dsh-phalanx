@@ -5,7 +5,18 @@ import { KeyedOperations } from '../src/use-cases/support/keyed-operations.js'
 import type { LibraryPlugin } from '../src/domain/plugin-library.js'
 
 it('preserves a library edit submitted while publication is clearing old selections', async () => {
-  const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0, admin: true, disabled: false, groupId: 'admins', email: '', createdAt: 0, updatedAt: 0 }
+  const actor = {
+    username: 'admin',
+    spaceId: 'space',
+    sessionEpoch: 0,
+    admin: true,
+    disabled: false,
+    groupId: 'admins',
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const current = {
     packageName: 'plugin',
     version: '1.0.0',

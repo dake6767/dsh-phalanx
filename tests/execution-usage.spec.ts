@@ -1,3 +1,4 @@
+import { manualSignal } from './support/manual-signal.js'
 import { accountState } from './support/account-state.js'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -5,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { openUsageRecords } from './support/usage-store.js'
+import type { UsageResult } from '../src/domain/usage-record.js'
 import { UsagePolicy } from '../src/use-cases/usage-policy.js'
 import { PlatformExecution } from '../src/use-cases/platform-execution.js'
 it('records delegated command metadata and its starting group while preserving streams and exit status', async () => {
@@ -16,7 +18,7 @@ it('records delegated command metadata and its starting group while preserving s
   const usage = new UsagePolicy(
     store,
     { now: () => now },
-    { get: async () => ({ ...actor, groupId: 'after', admin: true, disabled: false, email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, groupId: 'after', admin: true, disabled: false, hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
   )
   const execution = new PlatformExecution(
     { get: id => ({ id, version: 'v1' }), owns: async () => true },
@@ -79,8 +81,8 @@ it('records policy refusal with a fixed output and nonzero exit without starting
   const usage = new UsagePolicy(
     store,
     { now: () => 1000 },
-    { get: async () => ({ ...actor, groupId: 'admin', admin: true, disabled: false, email: '', createdAt: 0, updatedAt: 0 }) },
-    { allow: () => false },
+    { get: async () => ({ ...actor, groupId: 'admin', admin: true, disabled: false, hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
+    { admit: () => ({ allowed: false }) },
   )
   let executed = false
   const execution = new PlatformExecution(
@@ -136,11 +138,23 @@ it('attributes authenticated HTTP calls and disabled-member refusals without gue
     admin: username === 'admin',
     groupId,
     disabled: username === 'member' && disabled,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
   })
-  const usage = new UsagePolicy(store, { now: () => 1000 }, { get: account }, { allow: () => allowed })
+  let pauseAdmission: (() => Promise<void>) | undefined
+  const usage = new UsagePolicy(
+    store,
+    { now: () => 1000 },
+    { get: account },
+    {
+      async admit() {
+        await pauseAdmission?.()
+        return { allowed }
+      },
+    },
+  )
   const execution = new PlatformExecution(
     { get: id => ({ id, version: 'v1' }), owns: async () => true },
     { get: async () => ({ enabled: true, commands: [{ command: 'news-cli', blocked: [] }], variables: [] }) },
@@ -219,6 +233,19 @@ it('attributes authenticated HTTP calls and disabled-member refusals without gue
     await expect.poll(async () => (await usage.view(actor, {})).total).toBe(4)
     expect((await usage.view(actor, {})).items[0]).toMatchObject({ outcome: 'failed', reason: 'cancelled' })
     expect(JSON.stringify(await usage.view(actor, {}))).not.toContain('PRIVATE_')
+    const checking = manualSignal()
+    const proceed = manualSignal()
+    pauseAdmission = () => {
+      checking.resolve()
+      return proceed.promise
+    }
+    const moved = send('member')
+    await checking.promise
+    groupId = 'new-group'
+    proceed.resolve()
+    expect(await moved).toContain('"exit":125')
+    expect(ran).toBe(2)
+    expect((await usage.view(actor, {})).items[0]).toMatchObject({ outcome: 'denied', reason: 'unauthorized', groupId: 'after' })
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
@@ -245,10 +272,21 @@ it('retains blocked-command behavior and records concurrency, deadlines and canc
       },
     },
   )
+  const reports: UsageResult[] = []
   const usage = new UsagePolicy(
     store,
     { now: () => 1000 },
-    { get: async () => ({ ...actor, groupId: 'admin', admin: true, disabled: false, email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, groupId: 'admin', admin: true, disabled: false, hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
+    {
+      async admit() {
+        return {
+          allowed: true,
+          finish(result) {
+            reports.push(result)
+          },
+        }
+      },
+    },
   )
   const execution = new PlatformExecution(
     { get: id => ({ id, version: 'v1' }), owns: async () => true },
@@ -299,6 +337,12 @@ it('retains blocked-command behavior and records concurrency, deadlines and canc
       { reason: 'timeout', outcome: 'failed' },
       { reason: 'concurrency', outcome: 'denied' },
       { reason: 'blocked', outcome: 'denied', exitCode: 0, capability: { firstArgument: 'apikey-get' } },
+    ])
+    expect(reports).toEqual([
+      { reason: 'blocked', outcome: 'denied', exitCode: 0 },
+      { reason: 'concurrency', outcome: 'denied', exitCode: 125 },
+      { reason: 'timeout', outcome: 'failed', exitCode: 125 },
+      { reason: 'cancelled', outcome: 'failed' },
     ])
     expect((await usage.view(actor, {})).total).toBe(4)
   } finally {

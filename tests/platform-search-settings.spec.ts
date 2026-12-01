@@ -10,7 +10,16 @@ import { removeCommunityFixture } from './fixtures/owned-cleanup.js'
 
 it('checks current administrator access and validates changes before calling the store', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 3 }
-  let account: CommunityAccountRecord = { ...actor, admin: false, disabled: false, email: '', groupId: 'members', createdAt: 0, updatedAt: 0 }
+  let account: CommunityAccountRecord = {
+    ...actor,
+    admin: false,
+    disabled: false,
+    hasLocalPassword: true,
+    email: '',
+    groupId: 'members',
+    createdAt: 0,
+    updatedAt: 0,
+  }
   const view = vi.fn(async () => ({ revision: 1, enabled: false, hasKey: false }))
   const save = vi.fn(view)
   const settings = new PlatformSearchSettings({ get: async () => account }, { view, save, credential: vi.fn() })

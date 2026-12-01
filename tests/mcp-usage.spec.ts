@@ -40,8 +40,19 @@ it('records only MCP tool calls with their initial group and protocol outcome, w
   const arrived = new Promise<void>(resolve => {
     entered = resolve
   })
-  const account = async () => ({ username: 'member', spaceId: 'space', groupId, admin: true, disabled, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 })
-  const usage = new UsagePolicy(store, { now: () => now }, { get: account }, { allow: () => allowed })
+  const account = async () => ({
+    username: 'member',
+    spaceId: 'space',
+    groupId,
+    admin: true,
+    disabled,
+    sessionEpoch: 0,
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  })
+  const usage = new UsagePolicy(store, { now: () => now }, { get: account }, { admit: () => ({ allowed: allowed }) })
   try {
     const upstream = await listen(
       createServer(async (request, response) => {

@@ -1,3 +1,4 @@
+import type { CommunityLoginEntry } from '../domain/community-interface.js'
 import { communityBootstrapScript } from './community-bootstrap-script.js'
 import { platformText } from '../domain/platform-copy.js'
 import type { PlatformLocale, PlatformLanguagePreference } from '../domain/platform-language.js'
@@ -31,32 +32,47 @@ export function accountChoiceRow(locale: PlatformLocale, account: SignedInAccoun
 }
 
 /** Static forms never include submitted values or deployment credentials; remembered accounts and a prefilled username are chosen page states. */
-export function communityLoginPage(
-  error?: string,
-  locale: PlatformLocale = 'en',
-  preference: PlatformLanguagePreference = 'system',
-  accounts: readonly SignedInAccountView[] = [],
-  prefillUsername?: string,
-  hasRememberedAccounts = false,
-  directedSpace?: string,
-): string {
-  const t = (key: Parameters<typeof platformText>[1]) => platformText(locale, key)
-  const prefill = prefillUsername === undefined ? '' : ` value="${htmlText(prefillUsername)}"`
-  const action = directedSpace && prefillUsername ? `/login?member=${encodeURIComponent(prefillUsername)}&space=${encodeURIComponent(directedSpace)}` : '/login'
-  const form = `<form method="post" action="${htmlText(action)}"><label>${t('Username')}<input name="username" autocomplete="username"${prefill}${directedSpace ? ' readonly' : ''}${prefillUsername === undefined ? ' autofocus' : ''} required></label><label>${t('Password')}<input name="password" type="password" autocomplete="current-password" required${prefillUsername === undefined ? '' : ' autofocus'}></label><button type="submit">${t('Sign in')} <span aria-hidden="true">→</span></button></form><p class="login-help">${directedSpace ? `<a href="/admin">${t('Cancel')}</a>` : t('Need an account? Contact your administrator.')}</p>`
-  const content =
-    accounts.length === 0
-      ? `<p class="entry-eyebrow">${t('YOUR WORKSPACE AWAITS')}</p><h1>${t('Sign in to dsh-phalanx')}</h1><p>${t('Use the account provided by your administrator.')}</p>${pageError(error)}${form}${hasRememberedAccounts ? `<p><a href="/login?accounts=1">${t('Choose an account')}</a></p>` : ''}`
-      : `<p class="entry-eyebrow">${t('YOUR WORKSPACE AWAITS')}</p><h1>${t('Choose an account')}</h1><p>${t('Accounts you signed in to on this browser.')}</p>${pageError(error)}<ul class="account-list">${accounts.map(account => accountChoiceRow(locale, account)).join('')}</ul><div class="account-list-actions"><a class="account-other" href="/login?other=1">${t('Use another account')}</a><form method="post" action="/account/signed-in/remove-all"><button type="submit" class="account-remove-all">${t('Sign out of all accounts')}</button></form></div>`
-  return platformPage(
-    accounts.length === 0 ? t('Sign in') : t('Choose an account'),
-    content,
-    '',
-    { className: 'login-page', introduction: loginIntroduction(locale) },
-    locale,
-    preference,
-  )
+export function createLoginPage(entries: () => readonly CommunityLoginEntry[]) {
+  return function communityLoginPage(
+    error?: string,
+    locale: PlatformLocale = 'en',
+    preference: PlatformLanguagePreference = 'system',
+    accounts: readonly SignedInAccountView[] = [],
+    prefillUsername?: string,
+    hasRememberedAccounts = false,
+    directedSpace?: string,
+  ): string {
+    const t = (key: Parameters<typeof platformText>[1]) => platformText(locale, key)
+    const prefill = prefillUsername === undefined ? '' : ` value="${htmlText(prefillUsername)}"`
+    const action =
+      directedSpace && prefillUsername ? `/login?member=${encodeURIComponent(prefillUsername)}&space=${encodeURIComponent(directedSpace)}` : '/login'
+    const form = `<form method="post" action="${htmlText(action)}"><label>${t('Username')}<input name="username" autocomplete="username"${prefill}${directedSpace ? ' readonly' : ''}${prefillUsername === undefined ? ' autofocus' : ''} required></label><label>${t('Password')}<input name="password" type="password" autocomplete="current-password" required${prefillUsername === undefined ? '' : ' autofocus'}></label><button type="submit">${t('Sign in')} <span aria-hidden="true">→</span></button></form><p class="login-help">${directedSpace ? `<a href="/admin">${t('Cancel')}</a>` : t('Need an account? Contact your administrator.')}</p>`
+    const links = entries()
+      .map(entry => {
+        const label = htmlText(entry.label[locale]),
+          href = htmlText(entry.href)
+        const action =
+          entry.method === 'POST'
+            ? `<form method="post" action="${href}"><button type="submit">${label}</button></form>`
+            : `<a class="setup-link" href="${href}">${label}</a>`
+        return action + (entry.hint ? `<p class="login-help">${htmlText(entry.hint[locale])}</p>` : '')
+      })
+      .join('')
+    const content =
+      accounts.length === 0
+        ? `<p class="entry-eyebrow">${t('YOUR WORKSPACE AWAITS')}</p><h1>${t('Sign in to dsh-phalanx')}</h1><p>${t('Use the account provided by your administrator.')}</p>${pageError(error)}${links}${form}${hasRememberedAccounts ? `<p><a href="/login?accounts=1">${t('Choose an account')}</a></p>` : ''}`
+        : `<p class="entry-eyebrow">${t('YOUR WORKSPACE AWAITS')}</p><h1>${t('Choose an account')}</h1><p>${t('Accounts you signed in to on this browser.')}</p>${pageError(error)}${links}<ul class="account-list">${accounts.map(account => accountChoiceRow(locale, account)).join('')}</ul><div class="account-list-actions"><a class="account-other" href="/login?other=1">${t('Use another account')}</a><form method="post" action="/account/signed-in/remove-all"><button type="submit" class="account-remove-all">${t('Sign out of all accounts')}</button></form></div>`
+    return platformPage(
+      accounts.length === 0 ? t('Sign in') : t('Choose an account'),
+      links && accounts.length ? content + `<details><summary>${t('Use another account')}</summary>${form}</details>` : content,
+      '',
+      { className: 'login-page', introduction: loginIntroduction(locale) },
+      locale,
+      preference,
+    )
+  }
 }
+export const communityLoginPage = createLoginPage(() => [])
 export function communityBootstrapPage(error?: string, locale: PlatformLocale = 'en', preference: PlatformLanguagePreference = 'system'): string {
   const t = (key: Parameters<typeof platformText>[1]) => platformText(locale, key)
   return platformPage(

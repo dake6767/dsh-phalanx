@@ -2,7 +2,18 @@ import { expect, it } from 'vitest'
 import type { LibraryPlugin } from '../src/domain/plugin-library.js'
 import { PluginUpstreamAccess } from '../src/use-cases/plugin-upstream-access.js'
 import { accountState } from './support/account-state.js'
-const account = { username: 'member', spaceId: 's', sessionEpoch: 0, admin: false, disabled: false, groupId: 'g', email: '', createdAt: 0, updatedAt: 0 }
+const account = {
+  username: 'member',
+  spaceId: 's',
+  sessionEpoch: 0,
+  admin: false,
+  disabled: false,
+  groupId: 'g',
+  hasLocalPassword: true,
+  email: '',
+  createdAt: 0,
+  updatedAt: 0,
+}
 function fixture(
   groupsReady: () => Promise<void> = async () => {},
   accountReady: () => Promise<void> = async () => {},

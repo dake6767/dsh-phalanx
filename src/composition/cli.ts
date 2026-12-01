@@ -10,6 +10,7 @@ import {
 } from '../adapters/platform-database-switch.js'
 import { pluginBudgetRows, registeredSchemaVersions, savedDownloadSources, verifiedUserStorage } from '../adapters/platform-facts.js'
 import { platformKeyFingerprint, resetPlatformKey, rotatePlatformKey } from '../adapters/platform-key-operations.js'
+import { communityOptions } from './community-distribution.js'
 import { PlatformDatabaseError } from '../domain/platform-database.js'
 import { parseCommunityCommand } from '../inbound/community-command.js'
 import { createCommunityStorageMigration } from './community-storage-migration.js'
@@ -35,7 +36,9 @@ async function main(): Promise<void> {
     return
   }
   if (command.kind === 'database-switch-check') {
-    console.log(JSON.stringify(await checkDatabaseSwitch(command.configFile, command.dataRoot, command.target, command.connectionFile)))
+    console.log(
+      JSON.stringify(await checkDatabaseSwitch(command.configFile, command.dataRoot, command.target, command.connectionFile, communityOptions.schemas)),
+    )
     return
   }
   if (command.kind === 'database-switch') {
@@ -48,6 +51,7 @@ async function main(): Promise<void> {
           command.target,
           command.connectionFile,
           command.managedOperation,
+          communityOptions.schemas,
         ),
       ),
     )
@@ -72,7 +76,9 @@ async function main(): Promise<void> {
         command.fact === 'download-sources'
           ? { selection: (await savedDownloadSources(command.configFile, command.dataRoot)) ?? null }
           : command.fact === 'schemas'
-            ? { schemas: await registeredSchemaVersions(command.configFile, command.dataRoot) }
+            ? {
+                schemas: await registeredSchemaVersions(command.configFile, command.dataRoot, communityOptions.schemas),
+              }
             : command.fact === 'user-storage'
               ? await verifiedUserStorage(command.configFile, command.dataRoot)
               : { schema: 1, plugins: await pluginBudgetRows(command.configFile, command.dataRoot) }
@@ -130,7 +136,7 @@ async function main(): Promise<void> {
     )
     return
   }
-  const application = createSupervisedCommunityApplication(config)
+  const application = createSupervisedCommunityApplication(config, communityOptions)
   const origin = await application.start()
   console.log(`dsh-phalanx listening at ${origin}`)
 

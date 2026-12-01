@@ -20,9 +20,11 @@ import { clearedPlatformCookie, stripPlatformCookie } from './platform-session.j
 import { acceptsPublicHost } from './public-server.js'
 import { handleHealth } from './health-route.js'
 import { sendCommunityJson } from './community-errors.js'
+import type { CommunityExtensionRoutes } from './community-extension-routes.js'
 
 /** Public HTTP dispatch. The composition root supplies capabilities, not route decisions. */
 export function createHttpEntry(deps: {
+  readonly extensions?: CommunityExtensionRoutes
   readonly nativePluginHistory?: (request: IncomingMessage, response: ServerResponse) => Promise<void>
   readonly usageReports?: (request: IncomingMessage, response: ServerResponse) => Promise<void>
   readonly contributions?: (request: IncomingMessage, response: ServerResponse) => Promise<void>
@@ -71,7 +73,12 @@ export function createHttpEntry(deps: {
       sendCommunityMaintenance(request, response)
       return
     }
-    if (route.id !== 'runtime') deps.connections.untrack(request.socket)
+    const extension = deps.extensions?.match(request.method, url.pathname)
+    if (extension || route.id !== 'runtime') deps.connections.untrack(request.socket)
+    if (extension && deps.extensions) {
+      if (!deps.recordsReady()) return sendText(response, 503, 'Service Unavailable')
+      return await deps.extensions.dispatch(extension, request, response)
+    }
     if (
       (route.id === 'usage-report' ||
         route.id === 'contributions' ||

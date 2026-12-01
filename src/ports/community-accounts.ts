@@ -1,5 +1,5 @@
 import type { CommunityGroupRecord } from '../domain/community-group.js'
-import type { CommunityAccountRecord, CommunityAccountState, CommunityCreateAccountInput } from '../domain/community-account.js'
+import type { CommunityAccountRecord, CommunityAccountState, CommunityCreateAccountInput, CommunityProvisionAccountInput } from '../domain/community-account.js'
 
 /** Register reversible admission effects while the current account is protected from mutation. */
 export type CommunityAccountRegistration<T> = (
@@ -21,7 +21,7 @@ export interface CommunityAccountReaderPort extends CommunityAccountStatePort {
 /** Account creation and bootstrap capabilities. */
 export interface CommunityAccountOnboardingStorePort extends CommunityAccountReaderPort {
   list(): Promise<readonly CommunityAccountRecord[]>
-  create(input: CommunityCreateAccountInput): Promise<CommunityAccountRecord>
+  create(input: CommunityProvisionAccountInput): Promise<CommunityAccountRecord>
   createFirstAdmin(input: CommunityCreateAccountInput): Promise<CommunityAccountRecord>
   authenticate(username: string, password: string): Promise<CommunityAccountRecord | undefined>
   bootstrapComplete(): Promise<boolean>
@@ -41,6 +41,6 @@ export interface CommunityAccountStorePort extends CommunityAccountOnboardingSto
   /** Atomically changes contact information and optional group without revoking access or replacing the user space. */
   setAccountDetails(username: string, email: string, groupId?: string): Promise<CommunityAccountRecord>
   setAdmin(username: string, admin: boolean, groupId?: string): Promise<CommunityAccountRecord>
-  /** Preserve the old user space; a recreated username receives a new space identity. */
+  /** Preserve the old user space; the retired username remains reserved. */
   delete(username: string): Promise<void>
 }

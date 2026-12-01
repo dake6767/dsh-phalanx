@@ -1,4 +1,8 @@
 export const en = {
+  'No local password': 'No local password',
+  'Local password': 'Local password',
+  'Set local password': 'Set local password',
+  'Set local password for {username}': 'Set local password for {username}',
   'Switch to this member’s DSH': 'Switch to this member’s DSH',
   'Start instance': 'Start instance',
   'Instance operation completed.': 'Instance operation completed.',
@@ -88,8 +92,8 @@ export const en = {
   'Make administrator': 'Make administrator',
   'Remove administrator role': 'Remove administrator role',
   '{action}: {username}': '{action}: {username}',
-  'Access will end and the user instance will stop. User-space files will be preserved. A new account with this username will receive a separate user space.':
-    'Access will end and the user instance will stop. User-space files will be preserved. A new account with this username will receive a separate user space.',
+  'Access will end and the user instance will stop. User-space files will be preserved. This username will remain reserved.':
+    'Access will end and the user instance will stop. User-space files will be preserved. This username will remain reserved.',
   'All existing logins will be signed out. The running user instance will be retained.':
     'All existing logins will be signed out. The running user instance will be retained.',
   'All existing logins will be signed out and the user instance will stop.': 'All existing logins will be signed out and the user instance will stop.',
@@ -108,6 +112,10 @@ export const en = {
   'Account profile': 'Account profile',
 } as const
 export const zhCN = {
+  'No local password': '无本地密码',
+  'Local password': '本地密码',
+  'Set local password': '设置本地密码',
+  'Set local password for {username}': '为 {username} 设置本地密码',
   'Switch to this member’s DSH': '切换到该成员 DSH',
   'Start instance': '启动实例',
   'Instance operation completed.': '实例操作已完成。',
@@ -196,8 +204,8 @@ export const zhCN = {
   'Make administrator': '设为管理员',
   'Remove administrator role': '移除管理员角色',
   '{action}: {username}': '{action}：{username}',
-  'Access will end and the user instance will stop. User-space files will be preserved. A new account with this username will receive a separate user space.':
-    '此账户将无法继续访问，用户实例也将停止。用户空间中的文件会保留。以后使用同一用户名创建的账户将获得新的独立用户空间。',
+  'Access will end and the user instance will stop. User-space files will be preserved. This username will remain reserved.':
+    '此账户将无法继续访问，用户实例也将停止。用户空间中的文件会保留，用户名将永久保留。',
   'All existing logins will be signed out. The running user instance will be retained.': '所有现有登录都将退出，运行中的用户实例会保留。',
   'All existing logins will be signed out and the user instance will stop.': '所有现有登录都将退出，用户实例也将停止。',
   'The member can sign in again. Previously revoked logins remain invalid.': '成员可以重新登录，之前已撤销的登录仍然无效。',

@@ -7,7 +7,7 @@ it.each(['scripts/query.py', './query.sh'])(
   'prefills unsaved settings only, preserves configured credentials on update and rejects a removed script before execution (%s)',
   async command => {
     const actor = { username: 'admin', spaceId: 'admin-space', sessionEpoch: 0 }
-    const account = { ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }
+    const account = { ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }
     let version = 'v1',
       configuration: ExecutionConfiguration | undefined,
       runs = 0

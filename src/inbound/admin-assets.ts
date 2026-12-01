@@ -1,3 +1,5 @@
+import type { CommunityAdminPage } from '../domain/community-interface.js'
+import { htmlText } from './platform-page.js'
 import { featureVisible } from '../domain/release-visibility.js'
 import { PLATFORM_ACCOUNT_SYNC_SCRIPT } from '../domain/platform-account-sync.js'
 import { platformText } from '../domain/platform-copy.js'
@@ -23,11 +25,14 @@ const APP_PAGE_PATHS = new Set([
   '/admin/runtime-dependencies',
 ])
 export class AdminAssetServer {
-  constructor(private readonly source: AdminAssetSource) {}
+  constructor(
+    private readonly source: AdminAssetSource,
+    private readonly extraPage?: (path: string) => CommunityAdminPage | undefined,
+  ) {}
 
   /** Whether a request path belongs to the admin app (pages or hashed assets). */
   handles(pathname: string): boolean {
-    return APP_PAGE_PATHS.has(pathname) || ASSET_ROOT_PATH.test(pathname)
+    return APP_PAGE_PATHS.has(pathname) || ASSET_ROOT_PATH.test(pathname) || this.extraPage?.(pathname) !== undefined
   }
 
   /** Serve one admin request; returns false when the path is not admin-owned. */
@@ -55,28 +60,31 @@ export class AdminAssetServer {
       return true
     }
     const locale = requestLanguage(request).locale
-    const title = platformText(
-      locale,
-      pathname.endsWith('/usage-records')
-        ? 'Usage records'
-        : pathname.endsWith('/experts')
-          ? 'Expert library'
-          : pathname.endsWith('/runtime-dependencies')
-            ? 'Runtime dependencies'
-            : pathname.endsWith('/mcp')
-              ? 'MCP library'
-              : pathname.endsWith('/skills')
-                ? 'Skill library'
-                : pathname.endsWith('/plugins')
-                  ? 'Plugin library'
-                  : pathname.endsWith('/groups')
-                    ? 'Group management'
-                    : pathname.endsWith('/models')
-                      ? 'Model management'
-                      : pathname.endsWith('/settings')
-                        ? 'System settings'
-                        : 'Account management',
-    )
+    const extra = this.extraPage?.(pathname)
+    const title =
+      extra?.label[locale] ??
+      platformText(
+        locale,
+        pathname.endsWith('/usage-records')
+          ? 'Usage records'
+          : pathname.endsWith('/experts')
+            ? 'Expert library'
+            : pathname.endsWith('/runtime-dependencies')
+              ? 'Runtime dependencies'
+              : pathname.endsWith('/mcp')
+                ? 'MCP library'
+                : pathname.endsWith('/skills')
+                  ? 'Skill library'
+                  : pathname.endsWith('/plugins')
+                    ? 'Plugin library'
+                    : pathname.endsWith('/groups')
+                      ? 'Group management'
+                      : pathname.endsWith('/models')
+                        ? 'Model management'
+                        : pathname.endsWith('/settings')
+                          ? 'System settings'
+                          : 'Account management',
+      )
     const body = isAsset
       ? file.body
       : Buffer.from(
@@ -84,9 +92,10 @@ export class AdminAssetServer {
             .toString()
             .replace('</head>', `<script>${PLATFORM_ACCOUNT_SYNC_SCRIPT}</script></head>`)
             .replace(/<html lang="en">/u, `<html lang="${locale}">`)
-            .replace(/<title>[^<]*<\/title>/u, `<title>${title} · dsh-phalanx</title>`),
+            .replace(/<title>[^<]*<\/title>/u, () => `<title>${htmlText(title)} · dsh-phalanx</title>`),
         )
     response.writeHead(200, {
+      ...(extra && { 'content-security-policy': "frame-src 'self'" }),
       'content-type': file.contentType,
       'content-length': body.byteLength,
       'cache-control': file.immutable ? 'public, max-age=31536000, immutable' : 'no-store',

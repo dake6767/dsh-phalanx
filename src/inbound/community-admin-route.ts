@@ -80,6 +80,7 @@ export function createCommunityAdminRoute(deps: {
   readonly memberInstances: CommunityMemberInstances
   readonly administration: CommunityAccountAdministration
   readonly runtime: Pick<CommunityRuntimePort, 'status'>
+  readonly navigation?: () => readonly import('../domain/community-interface.js').CommunityAdminPage[]
   readonly assets: AdminAssetServer
   readonly origin: () => URL
   readonly market: PluginMarket
@@ -150,7 +151,9 @@ export function createCommunityAdminRoute(deps: {
       if (await skillImportRoute(request, response, url, caller, deps.skills, deps.origin())) return
       if (await communitySkillRoute(request, response, url, caller, deps.skills, deps.origin())) return
       if (url.pathname === '/admin/api/session' && request.method === 'GET') {
+        const navigation = deps.navigation?.()
         const body: CommunityManagementSession = {
+          ...(navigation?.length && { navigation }),
           username: viewer.username,
           admin: viewer.admin,
           modelState: deps.models.configured() ? 'configured' : 'unconfigured',

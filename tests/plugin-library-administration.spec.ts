@@ -23,7 +23,7 @@ it('edits and clears display overrides without changing catalog ownership or plu
   let row = original
   let admin = true
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async value => {
@@ -65,7 +65,7 @@ it('rejects an environment binding when its declared dependency is removed', asy
     runtimeDependencies: ['tool'],
   }
   const library = new PluginLibrary(
-    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', email: '', createdAt: 0, updatedAt: 0 }) },
+    { get: async () => ({ ...actor, admin: true, disabled: false, groupId: 'admin', hasLocalPassword: true, email: '', createdAt: 0, updatedAt: 0 }) },
     {
       list: async () => [row],
       save: async value => {

@@ -3,7 +3,7 @@ import type { MemberNativeServiceSettings } from './member-native-service-settin
 import type { MemberPluginPreinstalls } from './member-plugin-preinstalls.js'
 import type { CommunityInstanceActions } from './community-instance-actions.js'
 import { communitySpacePath } from '../domain/community-space.js'
-import { CommunityAuthenticationError, type CommunityAccountState } from '../domain/community-account.js'
+import { CommunityAuthenticationError, type CommunityAccountActor, type CommunityAccountState } from '../domain/community-account.js'
 import type { CommunityAccountOnboardingStorePort } from '../ports/community-accounts.js'
 import type { CommunityUserSpaceStoragePort } from '../ports/community-user-spaces.js'
 import type { DshSessionPort } from '../ports/dsh-session.js'
@@ -176,11 +176,22 @@ export class CommunityEntry {
   async signIn(username: string, password: string) {
     const account = await this.accounts.authenticate(username, password)
     if (account === undefined) throw new CommunityAuthenticationError('Invalid username or password', 'credentials-invalid')
-    const fresh = await this.accounts.getState(account.username)
-    if (this.closed || fresh === undefined || fresh.disabled || fresh.spaceId !== account.spaceId || fresh.sessionEpoch !== account.sessionEpoch)
-      throw new CommunityRuntimeUnavailableError('authorization-unavailable', 'Account access changed during sign in; retry')
-    this.forgetRuntimeSession(account.username)
-    return { account, cookies: [] as string[] }
+    const fresh = await this.prepareSignIn(account)
+    if (!fresh) throw new CommunityRuntimeUnavailableError('authorization-unavailable', 'Account access changed during sign in; retry')
+    return { account: { ...account, ...fresh }, cookies: [] as string[] }
+  }
+
+  async verifiedSignIn(actor: CommunityAccountActor): Promise<CommunityAccountState> {
+    const fresh = await this.prepareSignIn(actor)
+    if (!fresh) throw new CommunityAuthenticationError('Account is no longer active', 'account-inactive')
+    return fresh
+  }
+
+  private async prepareSignIn({ username, spaceId, sessionEpoch }: CommunityAccountActor) {
+    const fresh = await this.accounts.getState(username)
+    if (this.closed || !fresh || fresh.disabled || fresh.username !== username || fresh.spaceId !== spaceId || fresh.sessionEpoch !== sessionEpoch) return
+    this.forgetRuntimeSession(fresh.username)
+    return fresh
   }
 
   /** A new login or an account switch renews the launch-token exchange for the entered account. */

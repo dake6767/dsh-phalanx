@@ -22,12 +22,27 @@ it('records retrieval outcomes and neutral admission refusals without queries, t
   const arrived = new Promise<void>(resolve => {
     entered = resolve
   })
-  const account = async () => ({ username: 'member', spaceId: 'space', groupId, admin: true, disabled, sessionEpoch: 0, email: '', createdAt: 0, updatedAt: 0 })
-  const usage = new UsagePolicy(store, { now: () => 1000 }, { get: account }, { allow: () => allowed })
+  const account = async () => ({
+    username: 'member',
+    spaceId: 'space',
+    groupId,
+    admin: true,
+    disabled,
+    sessionEpoch: 0,
+    hasLocalPassword: true,
+    email: '',
+    createdAt: 0,
+    updatedAt: 0,
+  })
+  const usage = new UsagePolicy(store, { now: () => 1000 }, { get: account }, { admit: () => ({ allowed }) })
   const authorization = new CommunityModelAuthorization(accountState(account), {
     resolve: token => (token === 'member' ? { username: 'member', spaceId: 'space' } : undefined),
   })
+  let timeoutMs = 60_000
   const handle = createCommunityWebToolsGateway({
+    get timeoutMs() {
+      return timeoutMs
+    },
     authorization,
     usage,
     connections: { track() {}, untrack() {} },
@@ -107,6 +122,10 @@ it('records retrieval outcomes and neutral admission refusals without queries, t
     const cancelled = (await usage.view({ username: 'member', spaceId: 'space', sessionEpoch: 0 }, {})).items[0]
     expect(cancelled).toMatchObject({ outcome: 'failed', reason: 'cancelled' })
     expect(cancelled).not.toHaveProperty('httpStatus')
+    timeoutMs = 30
+    expect((await send()).status).toBe(504)
+    const timed = await usage.view({ username: 'member', spaceId: 'space', sessionEpoch: 0 }, {})
+    expect(timed.items[0]).toMatchObject({ outcome: 'failed', httpStatus: 504, reason: 'timeout' })
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))

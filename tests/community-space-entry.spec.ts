@@ -109,18 +109,24 @@ it('uses durable space URLs, strips the authenticated mount and refuses crossed 
   })
   expect(deleted.status).toBe(200)
   expect((await fetch(`${origin}/app/${bob.spaceId}/`, { headers: { cookie: bob.cookie }, redirect: 'manual' })).headers.get('location')).toBe('/login')
-  const replacement = await fetch(`${origin}/admin/api/accounts`, {
-    method: 'POST',
-    headers: { cookie: adminCookie, origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ username: 'bob', email: 'replacement@example.test', password: 'password' }),
-  })
+  const createMember = (username: string) =>
+    fetch(`${origin}/admin/api/accounts`, {
+      method: 'POST',
+      headers: { cookie: adminCookie, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ username, email: 'replacement@example.test', password: 'password' }),
+    })
+  const reserved = await createMember('bob')
+  expect(reserved.status).toBe(409)
+  expect(await reserved.json()).toMatchObject({ code: 'username-in-use' })
+  const replacement = await createMember('successor')
   expect(replacement.status).toBe(201)
   expect(((await replacement.json()) as { spaceId: string }).spaceId).not.toBe(bob.spaceId)
   const fresh = await fetch(`${origin}/login`, {
     method: 'POST',
     redirect: 'manual',
     headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ username: 'bob', password: 'password' }),
+    body: new URLSearchParams({ username: 'successor', password: 'password' }),
   })
+  expect(fresh.status).toBe(303)
   expect((await fetch(`${origin}/app/${bob.spaceId}/`, { headers: { cookie: cookieOf(fresh) }, redirect: 'manual' })).status).toBe(403)
 })

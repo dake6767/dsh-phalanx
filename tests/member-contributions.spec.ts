@@ -16,6 +16,7 @@ it('keeps a submitted skill private until an administrator adopts an independent
         ...(name === 'admin' ? admin : member),
         admin: name === 'admin',
         disabled: false,
+        hasLocalPassword: true,
         email: '',
         groupId: 'group',
         createdAt: 0,
@@ -52,7 +53,10 @@ it('rejects spoofed identity and invalid intake, replaces pending submissions an
   const alice = { username: 'alice', spaceId: 'a', sessionEpoch: 0 },
     bob = { username: 'bob', spaceId: 'b', sessionEpoch: 0 }
   const accounts = new Map(
-    [alice, bob].map(actor => [actor.username, { ...actor, admin: false, disabled: false, email: '', groupId: 'group', createdAt: 0, updatedAt: 0 }]),
+    [alice, bob].map(actor => [
+      actor.username,
+      { ...actor, admin: false, disabled: false, hasLocalPassword: true, email: '', groupId: 'group', createdAt: 0, updatedAt: 0 },
+    ]),
   )
   const rows = new Map<string, MemberContribution>()
   let now = 0,
@@ -104,6 +108,7 @@ it('rejects adoption after the member replaces the reviewed contribution and enf
         ...(username === 'admin' ? admin : member),
         admin: username === 'admin',
         disabled: false,
+        hasLocalPassword: true,
         email: '',
         groupId: 'group',
         createdAt: 0,
@@ -142,7 +147,9 @@ it('rejects adoption after the member replaces the reviewed contribution and enf
 
 it('retains committed adoption after publication fails and collects expired artifacts on scheduled maintenance', async () => {
   const admin = { username: 'admin', spaceId: 'z', sessionEpoch: 0 }
-  const accounts = { get: async () => ({ ...admin, admin: true, disabled: false, email: '', groupId: 'group', createdAt: 0, updatedAt: 0 }) }
+  const accounts = {
+    get: async () => ({ ...admin, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'group', createdAt: 0, updatedAt: 0 }),
+  }
   const store = memoryContributions(),
     library = fakeContributionLibrary()
   let id = 0,

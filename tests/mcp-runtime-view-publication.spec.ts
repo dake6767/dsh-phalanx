@@ -29,6 +29,7 @@ it('preserves a live MCP carrier while candidate progress republishes the depend
     admin: true,
     disabled: false,
     sessionEpoch: 0,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,

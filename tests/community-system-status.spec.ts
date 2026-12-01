@@ -3,7 +3,7 @@ import { CommunitySystemStatus } from '../src/use-cases/community-system-status.
 
 it('admits only fresh administrators and binds backup confirmation to the displayed fingerprint', async () => {
   const actor = { username: 'admin', spaceId: 'space', sessionEpoch: 0 }
-  let account = { ...actor, admin: true, disabled: false, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
+  let account = { ...actor, admin: true, disabled: false, hasLocalPassword: true, email: '', groupId: 'admins', createdAt: 0, updatedAt: 0 }
   const fingerprint = `sha256:${'a'.repeat(64)}`
   const calls: unknown[] = []
   const status = {

@@ -39,6 +39,8 @@ export class CommunityLifecycle implements CommunityApplication {
       createPreviewListener?: () => Server
       sweepPreview?: () => Promise<void>
       startBackgroundWork?: () => void | Promise<void>
+      startExtensions?: () => Promise<void>
+      stopExtensions?: () => Promise<void>
       createListener: () => Server
       createGatewayListener?: () => Server
       checkIdle: () => Promise<void>
@@ -167,6 +169,7 @@ export class CommunityLifecycle implements CommunityApplication {
     await this.deps.runtime.reconcileStartupContainers(knownUsers, this.origin().host)
     if (this.stopped || this.failed) throw new Error('Community entry stopped during startup')
     await this.deps.startBackgroundWork?.()
+    await this.deps.startExtensions?.()
     if (this.stopped || this.failed) throw new Error('Community entry stopped during startup')
     this.ready = true
     this.idleTimer = setInterval(() => this.runBackground('idle', this.deps.checkIdle), this.deps.checkIntervalMs ?? 30_000)
@@ -210,7 +213,11 @@ export class CommunityLifecycle implements CommunityApplication {
       )
     } finally {
       try {
-        await this.deps.runtime.stopAll()
+        try {
+          await this.deps.stopExtensions?.()
+        } finally {
+          await this.deps.runtime.stopAll()
+        }
       } finally {
         await Promise.allSettled(this.background.values())
         try {

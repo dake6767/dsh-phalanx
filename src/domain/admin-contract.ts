@@ -65,15 +65,19 @@ export interface CommunitySessionInfo {
 }
 /** Accounts may read only their own display identity and current administrator role. */
 export interface CommunitySelfIdentity {
+  readonly menuAvailable?: true
+  readonly menuItems?: readonly import('./community-interface.js').CommunityAccountMenuItem[]
   readonly admin: boolean
   readonly username: string
 }
 
 export interface CommunityManagementSession extends CommunitySessionInfo {
+  readonly navigation?: readonly import('./community-interface.js').CommunityAdminPage[]
   readonly modelState: 'unconfigured' | 'configured'
 }
 
 export interface CommunityAccountView extends CommunitySessionInfo {
+  readonly hasLocalPassword: boolean
   readonly groupId: string
   readonly spaceId: string
   readonly email: string

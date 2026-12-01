@@ -73,13 +73,13 @@ it('preserves encoded paths and cancellation through the HTTP entry and recogniz
   const handle = createPluginUpstreamGateway({
     usage,
     connections: { track: () => {}, untrack: () => {} },
-    transport: new NodePluginUpstreamTransport(),
+    transport: new NodePluginUpstreamTransport('bounded', 500),
     access: pluginAuthority(async (pkg, name, headers, identified) => {
       expect(pkg).toBe('@sample/plugin')
       expect(name).toBe('search')
       if (Array.isArray(headers.authorization) && headers.authorization.length > 1) throw new PluginUpstreamAccessError(401, 'Conflicting tokens')
       identified?.({ username: 'member', groupId: 'g' })
-      return { username: 'member', upstream: { name, baseUrl: upstream + '/base', credential: 'key', headers: [] } }
+      return { username: 'member', groupId: 'g', upstream: { name, baseUrl: upstream + '/base', credential: 'key', headers: [] } }
     }),
   })
   const origin = await listen(
@@ -101,6 +101,10 @@ it('preserves encoded paths and cancellation through the HTTP entry and recogniz
   await recorded
   expect(rows).toMatchObject([{ outcome: 'failed', reason: 'cancelled', httpStatus: 200 }])
   expect(received).toEqual(['/base/a%2Fb?q=a%20b'])
+  const idle = await fetch(origin + '/plugins/%40sample%2Fplugin/search/idle', { headers: { authorization: 'Bearer member' } })
+  expect(idle.status).toBe(200)
+  await expect(idle.text()).rejects.toThrow()
+  await expect.poll(() => rows[1]).toMatchObject({ outcome: 'failed', reason: 'timeout', httpStatus: 200 })
   const result = await new Promise<number>(resolve => {
     const request = httpRequest(
       origin + '/plugins/%40sample%2Fplugin/search/',
@@ -113,7 +117,7 @@ it('preserves encoded paths and cancellation through the HTTP entry and recogniz
     request.end()
   })
   expect(result).toBe(401)
-  expect(received).toHaveLength(1)
+  expect(received).toEqual(['/base/a%2Fb?q=a%20b', '/base/idle'])
 })
 it('records attributable access failures and completed HTTP results, and returns the platform policy denial', async () => {
   const rows: import('../src/domain/usage-record.js').UsageEntry[] = []
@@ -145,7 +149,7 @@ it('records attributable access failures and completed HTTP results, and returns
     },
     { now: () => 1000 },
     { get: async () => undefined },
-    { allow: () => allow },
+    { admit: () => ({ allowed: allow }) },
   )
   const upstream = await listen(
     createServer((_req, res) => {
@@ -161,7 +165,7 @@ it('records attributable access failures and completed HTTP results, and returns
       if (headers.authorization?.[0] !== 'Bearer member') throw new PluginUpstreamAccessError(401, 'Invalid member token')
       identified?.({ username: 'member', groupId: 'original' })
       if (!access) throw new PluginUpstreamAccessError(403, 'Member is not authorized')
-      return { username: 'member', upstream: { name, baseUrl: upstream, credential: 'key', headers: [] } }
+      return { username: 'member', groupId: 'original', upstream: { name, baseUrl: upstream, credential: 'key', headers: [] } }
     }),
   })
   const origin = await listen(
@@ -235,6 +239,7 @@ it('sends the final admitted target and credential when configuration changes be
     groupId: 'members',
     admin: false,
     disabled: false,
+    hasLocalPassword: true,
     email: '',
     createdAt: 0,
     updatedAt: 0,
