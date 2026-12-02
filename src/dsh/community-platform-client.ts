@@ -46,26 +46,8 @@ export const platformPluginClient = `window.__ModuleLoader__.load({id:${JSON.str
  }
  function SafeAccount(props){return h(ModuleBoundary,null,h(Account,props))}
  function Account({wide,t,locale,openSettings}){
-  const [extra,setExtra]=React.useState([]);
-  const [username,setUsername]=React.useState('');const [admin,setAdmin]=React.useState(false);const [open,setOpen]=React.useState(false);const [gearOpen,setGearOpen]=React.useState(false);const [switching,setSwitching]=React.useState(false);const form=React.useRef(null);
-  React.useEffect(()=>{
-    const controller=new AbortController();
-    const read=async (path,deferred=false)=>{
-      const response=await fetch(path,{credentials:'same-origin',headers:{'accept-language':locale,...(deferred?{'prefer':'menu=defer'}:{})},signal:controller.signal});
-      if(!response.ok)throw new Error('Identity unavailable');
-      return response.json();
-    };
-    async function load(){
-      const identity=await read('/account/identity',true);
-      if(controller.signal.aborted || typeof identity.username!=='string' || !identity.username)return;
-      setUsername(identity.username);setAdmin(identity.admin===true);setExtra([]);
-      if(identity.menuAvailable){
-        const menu=await read('/account/identity?menu=items');
-        if(!controller.signal.aborted && menu.username===identity.username)setExtra(accountMenuRows(menu.menuItems));
-      }
-    }
-    load().catch(()=>{});return()=>controller.abort();
-  },[locale]);
+  const [open,setOpen]=React.useState(false);const [gearOpen,setGearOpen]=React.useState(false);const [switching,setSwitching]=React.useState(false);const form=React.useRef(null);
+  const {username,admin,extra}=useAccountMenu(locale,open);
   const label=username?t('account')+': '+username:t('account');
   const anchor=h('button',{type:'button',className:'phalanx-account-trigger','data-wide':wide,'aria-label':label,title:label,'aria-haspopup':'menu','aria-expanded':open,onClick:()=>setOpen(value=>!value)},h('span',{className:'phalanx-account-avatar','aria-hidden':true},h(IconUserOutlineMedium,{size:18})),wide?h('span',{className:'phalanx-account-name'},username||t('fallback')):null);
   const gear=h(Button,{type:'button',className:'phalanx-settings-trigger',variant:'ghost','aria-label':t('settingsMenu'),title:t('settingsMenu'),'aria-haspopup':'menu','aria-expanded':gearOpen,onClick:()=>setGearOpen(value=>!value)},h(IconSettingsOutlineMedium,{size:18}));

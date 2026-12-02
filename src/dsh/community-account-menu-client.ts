@@ -2,6 +2,41 @@ import { COMMUNITY_INTERFACE_KEY, COMMUNITY_INTERFACE_PATH } from '../domain/com
 
 /** Only validated display text and same-origin destinations reach native Menu rows. */
 export const accountMenuClient = `
+ async function readAccountIdentity(locale, signal, items) {
+   const path = items ? '/account/identity?menu=items' : '/account/identity';
+   const headers = {'accept-language':locale};
+   if (!items) headers.prefer = 'menu=defer';
+   const response = await fetch(path, {credentials:'same-origin', cache:'no-store', headers, signal});
+   if (!response.ok) throw new Error('Identity unavailable');
+   return response.json();
+ }
+ function useAccountMenu(locale, open) {
+   const [identity, setIdentity] = React.useState(null);
+   const [items, setItems] = React.useState(null);
+   React.useEffect(() => {
+     if (identity?.locale === locale) return;
+     const controller = new AbortController();
+     readAccountIdentity(locale, controller.signal, false).then(account => {
+       if (!controller.signal.aborted && typeof account.username === 'string' && account.username) {
+         setIdentity({username:account.username, admin:account.admin === true, menuAvailable:account.menuAvailable === true, locale});
+       }
+     }).catch(() => {});
+     return () => controller.abort();
+   }, [identity, locale, open]);
+   React.useEffect(() => {
+     setItems(null);
+     if (!open || !identity?.menuAvailable || identity.locale !== locale) return;
+     const controller = new AbortController();
+     readAccountIdentity(locale, controller.signal, true).then(menu => {
+       if (!controller.signal.aborted && menu.username === identity.username) {
+         setItems({identity, rows:accountMenuRows(menu.menuItems)});
+       }
+     }).catch(() => {});
+     return () => controller.abort();
+   }, [identity, locale, open]);
+   return {username:identity?.username || '', admin:identity?.admin === true,
+     extra:open && identity?.locale === locale && items?.identity === identity ? items.rows : []};
+ }
  function accountMenuRows(value) {
    if (!Array.isArray(value)) return [];
    const rows=[], keys=new Set();

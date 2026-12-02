@@ -7,7 +7,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { createCommunityApplication, openTestAccounts } from './support/community-application.js'
 import { newValidationContext } from './fixtures/browser-evidence.js'
-import { openCommunityAccountMenu, selectCommunityWorkspace, signInCommunity } from './fixtures/community-native-browser.js'
+import { openCommunityAccountMenu, openCommunitySidebar, selectCommunityWorkspace, signInCommunity } from './fixtures/community-native-browser.js'
 import { removeCommunityFixture } from './fixtures/owned-cleanup.js'
 import { runtimeSettings } from './support/real-dsh-kit.js'
 import { assertPinnedDshRevision, defaultWorkspacePath, runtimeSection } from './support/real-dsh-runtime.js'
@@ -17,6 +17,7 @@ it('opens composed sign-in, administration and account links through the real pl
   const root = await mkdtemp(join(tmpdir(), 'community-interface-slots-'))
   const pendingMenu = manualSignal(),
     releaseMenu = manualSignal()
+  let profileUpdated = false
   const externalEntrance = 'https://identity.example.invalid/entrance'
   const app = createCommunityApplication(
     {
@@ -40,7 +41,15 @@ it('opens composed sign-in, administration and account links through the real pl
               view: '/extensions/admin/notes',
             },
           ],
-          accountMenu: account => [{ key: 'profile', label: 'My details', detail: account.username, href: '/extensions/member/details', tone: 'warning' }],
+          accountMenu: account => [
+            {
+              key: 'profile',
+              label: 'My details',
+              detail: profileUpdated ? 'Updated profile' : account.username,
+              href: '/extensions/member/details',
+              tone: profileUpdated ? 'danger' : 'warning',
+            },
+          ],
         })
         ctx.registerRoute({
           access: 'public',
@@ -106,23 +115,42 @@ it('opens composed sign-in, administration and account links through the real pl
     await signInCommunity(native, origin, 'owner', 'fixture', true)
     const me = await owner.request.get(origin + '/admin/api/accounts')
     const ownerId = (await me.json()).items.find((row: { username: string }) => row.username === 'owner').spaceId
-    await owner.route('**/account/identity?menu=items', async route => {
-      pendingMenu.resolve()
-      await releaseMenu.promise
-      await route.continue()
-    })
+    await owner.route(
+      '**/account/identity?menu=items',
+      async route => {
+        const response = await route.fetch()
+        const identity = await response.json()
+        pendingMenu.resolve()
+        await releaseMenu.promise
+        await route.fulfill({ response, json: { ...identity, menuItems: [{ ...identity.menuItems[0], label: 'Earlier profile' }] } })
+      },
+      { times: 1 },
+    )
+    await owner.route('**/account/identity', route => route.fulfill({ status: 503 }))
     await native.goto(origin + '/app/' + ownerId + '/')
     await selectCommunityWorkspace(owner, native, origin, await defaultWorkspacePath(root, 'owner'))
+    await openCommunitySidebar(native)
+    const unnamedAccount = native.getByRole('button', { name: 'Platform account', exact: true })
+    await unnamedAccount.click()
+    await native.getByRole('menuitem', { name: 'Switch accounts', exact: true }).waitFor()
+    await native.keyboard.press('Escape')
+    await owner.unroute('**/account/identity')
+    const staleRequest = native.waitForRequest(request => request.url().endsWith('/account/identity?menu=items'))
+    await native.getByRole('button', { name: /^Platform account/u }).click()
+    await native.getByRole('menuitem', { name: 'Go to admin console' }).waitFor({ timeout: 5000 })
     await pendingMenu.promise
-    await openCommunityAccountMenu(native)
     const adminAction = native.getByRole('menuitem', { name: 'Go to admin console' })
     expect(await native.getByRole('menuitem').first().textContent()).toBe('Go to admin console')
+    const firstRequest = await staleRequest
+    const cancelled = native.waitForEvent('requestfailed', request => request === firstRequest)
     const adminTab = owner.waitForEvent('page')
     await adminAction.click()
     await (await adminTab).waitForURL(origin + '/admin')
-    releaseMenu.resolve()
     await openCommunityAccountMenu(native)
     await native.getByRole('menuitem', { name: /My details/ }).waitFor()
+    releaseMenu.resolve()
+    await cancelled
+    expect(await native.getByRole('menuitem', { name: /Earlier profile/ }).count()).toBe(0)
     expect(await native.getByRole('menuitem').first().textContent()).toBe('Go to admin console')
     const member = await newValidationContext(browser, { locale: 'en' }),
       space = await member.newPage()
@@ -135,6 +163,11 @@ it('opens composed sign-in, administration and account links through the real pl
     await item.click()
     const details = await opened
     await details.getByText('Account member', { exact: true }).waitFor()
+    profileUpdated = true
+    await openCommunityAccountMenu(space)
+    await item.getByText('Updated profile', { exact: true }).waitFor({ timeout: 5000 })
+    expect(await item.locator('[data-tone]').getAttribute('data-tone')).toBe('danger')
+    await space.keyboard.press('Escape')
     await member.route('**/account/identity?menu=items', async route => {
       const response = await route.fetch()
       const identity = await response.json()
@@ -143,11 +176,20 @@ it('opens composed sign-in, administration and account links through the real pl
         json: { ...identity, menuItems: [null, { key: 'broken', label: 'Unavailable item', href: '//example.invalid' }, ...identity.menuItems] },
       })
     })
-    await space.reload()
     await openCommunityAccountMenu(space)
     await space.getByRole('menuitem', { name: 'Switch accounts', exact: true }).waitFor()
     await space.getByRole('menuitem', { name: /My details/ }).waitFor()
     expect(await space.getByRole('menuitem', { name: 'Unavailable item' }).count()).toBe(0)
+    await space.keyboard.press('Escape')
+    await member.route('**/account/identity?menu=items', route => route.fulfill({ status: 503 }), { times: 1 })
+    const failed = space.waitForResponse(response => response.url().endsWith('/account/identity?menu=items') && response.status() === 503)
+    await openCommunityAccountMenu(space)
+    await failed
+    expect(await item.count()).toBe(0)
+    await space.getByRole('menuitem', { name: 'Switch accounts', exact: true }).waitFor()
+    await space.keyboard.press('Escape')
+    await openCommunityAccountMenu(space)
+    await item.getByText('Updated profile', { exact: true }).waitFor()
   } finally {
     releaseMenu.resolve()
     await browser.close()

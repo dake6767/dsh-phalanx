@@ -22,7 +22,8 @@ export function pluginCompatibilityTarget(): string {
 export function pluginCompatibilityPredecessors(target: string): readonly string[] {
   const revision = '9c2670d3bce5275e0d1610272958121af87787bb'
   const predecessors = ['0.1.39', '0.1.40', '0.1.41', '0.1.42', '0.1.43']
-  if (target === `0.1.45/${revision}`) predecessors.push('0.1.44')
-  else if (target !== `0.1.44/${revision}`) return []
-  return predecessors.map(previous => `${previous}/${revision}`)
+  const reviewedTargets = ['0.1.44', '0.1.45', '0.1.46']
+  const index = reviewedTargets.findIndex(version => target === `${version}/${revision}`)
+  if (index < 0) return []
+  return [...predecessors, ...reviewedTargets.slice(0, index)].map(previous => `${previous}/${revision}`)
 }
