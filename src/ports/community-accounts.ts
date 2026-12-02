@@ -35,7 +35,7 @@ export interface CommunityAccountStorePort extends CommunityAccountOnboardingSto
   deleteGroup(id: string): Promise<void>
   setDefaultGroup(id: string): Promise<void>
   /** Replacing a password invalidates all previously issued sessions. */
-  resetPassword(username: string, password: string): Promise<void>
+  resetPassword(username: string, password: string, eligibility?: 'active-local'): Promise<void>
   /** Disabling advances the session epoch; enabling never restores old sessions. */
   setDisabled(username: string, disabled: boolean): Promise<CommunityAccountRecord>
   /** Atomically changes contact information and optional group without revoking access or replacing the user space. */

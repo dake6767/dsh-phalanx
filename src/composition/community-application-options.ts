@@ -1,3 +1,5 @@
+import type { CommunityAccountRecord, CommunityProvisionAccountInput } from '../domain/community-account.js'
+import type { WithinAccountTransaction } from '../adapters/postgres-community-accounts.js'
 import type { PlatformSql } from '../adapters/platform-database.js'
 import type { TrustedSuiteCatalogKey } from '../domain/suite-catalog-signature.js'
 import type { PublicEntryBinding } from '../inbound/stable-public-entry.js'
@@ -12,9 +14,10 @@ import type { UsageDecisionPort } from '../ports/usage-records.js'
 import type { CommunityEnvironmentPort } from '../ports/community-environment.js'
 
 export interface CommunityAccountContext {
-  provisionMember(
-    input: import('../domain/community-account.js').CommunityProvisionAccountInput,
-  ): Promise<import('../domain/community-account.js').CommunityAccountRecord>
+  /** Await caller-owned writes on the supplied SQL handle before committing the new account. */
+  provisionMember(input: CommunityProvisionAccountInput, withinTransaction?: WithinAccountTransaction): Promise<CommunityAccountRecord>
+  verifyMemberPassword(username: string, password: string): Promise<CommunityAccountRecord | undefined>
+  resetMemberPassword(username: string, password: string): Promise<CommunityAccountRecord>
   onAccountCreated(listener: (account: import('../domain/community-account.js').CommunityAccountRecord) => void | Promise<void>): () => void
   issueSession(
     request: import('node:http').IncomingMessage,

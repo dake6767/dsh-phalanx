@@ -360,6 +360,13 @@ Public account facts and community management DTOs exclude credentials and priva
 `createCommunityApplication` and `createSupervisedCommunityApplication` accept fixed composition options.
 The `compose` factory receives the initialized database query and transaction functions, envelope encryption,
 public origin, account provisioning and governance, group and capability reads, and the common session issuer.
+A caller can pass `provisionMember` a second argument, `async (sql, account) => { ... }`.
+Await associated writes on that SQL handle inside the callback. Throwing rolls back the account and those writes.
+Creation listeners run after commit. A retry following a lost response can read the committed association.
+`verifyMemberPassword` returns the public account on a valid local login. `resetMemberPassword` is a trusted
+composition operation for an independently verified account. It requires an active account with a local password,
+advances the session epoch and closes its connections.
+
 Setup may await the database. Register lifecycle hooks and exact HTTP routes before the factory returns.
 Hooks start in registration order and stop in reverse, including cleanup of a partially started hook.
 Handlers receive the platform locale and a cancellation signal. Shutdown drains handlers before stopping hooks and closing storage.

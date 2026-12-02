@@ -338,3 +338,112 @@ it.each(['compose', 'start'] as const)('cancels pending %s work before releasing
     await removeCommunityFixture(root)
   }
 })
+
+it('commits a provisioned member and caller records together before publishing creation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'community-provision-'))
+  let services!: CommunityCompositionContext
+  const events: string[] = []
+  const app = create(root, {
+    schemas,
+    compose(context) {
+      services = context
+      context.onAccountCreated(async account => {
+        const [note] = await context.database.query('SELECT value FROM composition_probe.notes WHERE value=$1', [account.spaceId])
+        events.push(note ? account.spaceId : 'missing')
+      })
+    },
+  })
+  try {
+    await app.start()
+    const input = { username: 'joined' }
+    await expect(
+      services.provisionMember(input, async (sql, account) => {
+        await sql.query('INSERT INTO composition_probe.notes VALUES ($1)', [account.spaceId])
+        throw new Error('Association declined')
+      }),
+    ).rejects.toThrow('Association declined')
+    expect(await services.getAccount(input.username)).toBeUndefined()
+    expect(await services.database.query('SELECT value FROM composition_probe.notes')).toEqual([{ value: 'ready' }])
+    let retained: import('../src/adapters/platform-database.js').PlatformSql | undefined
+    await expect(
+      services.provisionMember(input, async sql => {
+        // Catching a statement error still leaves this PostgreSQL transaction aborted.
+        await sql.query('SELECT 1 / 0').catch(() => {})
+      }),
+    ).rejects.toThrow('transaction was rolled back')
+    const member = await services.provisionMember(input, async (sql, account) => {
+      retained = sql
+      await sql.query('INSERT INTO composition_probe.notes VALUES ($1)', [account.spaceId])
+    })
+    await expect(retained!.query('SELECT 1')).rejects.toThrow('transaction has ended')
+    let called = false
+    await expect(
+      services.provisionMember(input, () => {
+        called = true
+      }),
+    ).rejects.toMatchObject({ code: 'username-in-use' })
+    expect(called).toBe(false)
+    expect((await services.getAccount(input.username))?.spaceId).toBe(member.spaceId)
+    await app.stop()
+    expect(events).toEqual([member.spaceId])
+  } finally {
+    await app.stop()
+    await removeCommunityFixture(root)
+  }
+})
+
+it('verifies and replaces existing local credentials and revokes prior sessions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'community-credentials-'))
+  let services!: CommunityCompositionContext
+  const app = create(root, {
+    compose(ctx) {
+      services = ctx
+      ctx.registerRoute({
+        method: 'GET',
+        access: 'member',
+        path: '/extensions/member/current',
+        handle(_req, res, { account }) {
+          res.end(account.username)
+        },
+      })
+    },
+  })
+  try {
+    const origin = await app.start()
+    const post = (path: string, values: Record<string, string>) =>
+      fetch(origin + path, { method: 'POST', headers: { origin }, body: new URLSearchParams(values), redirect: 'manual' })
+    expect((await post('/bootstrap', { credential: readBootstrapCredential(root)!.credential, username: 'owner', password: 'fixture' })).status).toBe(303)
+    const owner = (await services.getAccount('owner'))!
+    const member = await services.provisionMember({ username: 'reader', password: 'first' })
+    await services.provisionMember({ username: 'guest' })
+    await services.provisionMember({ username: 'inactive', password: 'first' })
+    await services.manageAccount(owner, 'inactive', { action: 'set-disabled', disabled: true })
+    for (const username of ['absent', 'guest', 'inactive']) {
+      const before = await services.getAccount(username)
+      expect(await services.verifyMemberPassword(username, 'first')).toBeUndefined()
+      await expect(services.resetMemberPassword(username, 'second')).rejects.toThrow()
+      expect(await services.getAccount(username)).toEqual(before)
+    }
+    expect(await services.verifyMemberPassword('reader', 'first')).toEqual(member)
+    expect(await services.verifyMemberPassword('reader', 'wrong')).toBeUndefined()
+    const login = (password: string) => post('/login', { username: 'reader', password })
+    const old = await login('first')
+    const cookie = old.headers
+      .getSetCookie()
+      .map(s => s.split(';')[0])
+      .join('; ')
+    const view = () => fetch(origin + '/extensions/member/current', { headers: { cookie } })
+    expect((await view()).status).toBe(200)
+    await expect(services.resetMemberPassword('reader', '')).rejects.toThrow()
+    expect((await view()).status).toBe(200)
+    const updated = await services.resetMemberPassword('reader', 'second')
+    expect(updated.sessionEpoch).toBe(member.sessionEpoch + 1)
+    expect((await view()).status).toBe(401)
+    expect(await services.verifyMemberPassword('reader', 'first')).toBeUndefined()
+    expect(await services.verifyMemberPassword('reader', 'second')).toEqual(updated)
+    expect((await login('second')).status).toBe(303)
+  } finally {
+    await app.stop()
+    await removeCommunityFixture(root)
+  }
+})

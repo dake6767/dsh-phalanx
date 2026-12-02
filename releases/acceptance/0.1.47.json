@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "ticket": 2,
+  "status": "accepted",
+  "candidate": "run-46851043935",
+  "commit": "ee33a6f9ddb89be68f56d97810b8c96ab7daf2f3",
+  "runId": "46851043935",
+  "platformSha256": "81fd6effa8021700bb0e820bb23f10b9f088cb2ce3dada9442c303342bdf7797",
+  "ociArchiveSha256": "ce270ed5edd4980b7082853ef861f2d6cd91f0173775572157556dc19e6a2afe",
+  "imageDigest": "sha256:db001d62cc80a5a847002fc927b3c965f0ec92d62db0bc79c82b5058126ff505",
+  "dshRevision": "9c2670d3bce5275e0d1610272958121af87787bb",
+  "manifestSha256": "4f87e02871a9c025cc977e8fe23710696251e48e128e9967d8c15bb6389aada9",
+  "checks": {
+    "ci": "passed",
+    "linux": "passed",
+    "upgrade": "passed"
+  },
+  "summarySha256": "21ed257897e779d2dca414a419d5de22cca84e02b67d955cb638bb93bfad9089"
+}

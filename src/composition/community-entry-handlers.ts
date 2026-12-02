@@ -1,3 +1,4 @@
+import { bindCommunityAccounts } from './community-account-services.js'
 import { createCommunitySessionIssuer } from '../inbound/community-session-issuer.js'
 import { createNativePluginServiceGateway, NATIVE_SERVICE_BODY_LIMIT, NATIVE_SERVICE_TIMEOUT_MS } from '../inbound/native-plugin-service-gateway.js'
 import { CommunityMemberInstances } from '../use-cases/community-member-instances.js'
@@ -301,11 +302,9 @@ export function createCommunityEntryHandlers(input: {
     options.compose,
     () => ({
       database: extensionDatabase,
+      ...bindCommunityAccounts(accounts, administration),
       secrets: database.cipher(),
       origin: origin().origin,
-      getAccount: accounts.get.bind(accounts),
-      manageAccount: administration.execute.bind(administration),
-      listGroups: accounts.listGroups.bind(accounts),
       catalog: {
         models: modelAdministration.list.bind(modelAdministration),
         plugins: plugins.list.bind(plugins),
@@ -315,8 +314,6 @@ export function createCommunityEntryHandlers(input: {
         execution: executionAdministration.view.bind(executionAdministration),
         webTools: Object.keys(WEB_TOOLS_GATEWAY_PATHS),
       },
-      provisionMember: input => accounts.create(input),
-      onAccountCreated: listener => accounts.onCreated(listener),
       issueSession: async (request, response, verified) =>
         signedIn(request, response, origin(), await entry.verifiedSignIn(verified), [], 'remembered-accounts'),
     }),

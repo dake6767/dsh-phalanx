@@ -31,6 +31,16 @@ export class CommunityAccountAdministration {
       return await this.accounts.create({ ...input, groupId: group.id })
     })
   }
+  resetMemberPassword(username: string, password: string): Promise<CommunityAccountRecord> {
+    return this.schedule(() => this.replacePassword(username, password, 'active-local'))
+  }
+  private async replacePassword(username: string, password: string, eligibility?: 'active-local'): Promise<CommunityAccountRecord> {
+    await this.accounts.resetPassword(username, password, eligibility)
+    await this.connections.closeUser(username.toLowerCase())
+    const account = await this.accounts.get(username)
+    if (!account) throw new BusinessRuleError('missing', 'Account was not found', 'account-not-found')
+    return account
+  }
   async listGroups(actor: CommunityAccountActor) {
     await this.assertAdmin(actor)
     return await this.accounts.listGroups()
@@ -106,9 +116,7 @@ export class CommunityAccountAdministration {
       }
       return await this.accounts.get(username)
     }
-    await this.accounts.resetPassword(username, input.password)
-    await this.connections.closeUser(username)
-    return await this.accounts.get(username)
+    return await this.replacePassword(target.username, input.password)
   }
   private async stopInstance(username: string, action: 'disable' | 'enable' | 'delete'): Promise<void> {
     const outcomes = await Promise.allSettled([this.connections.closeUser(username), this.runtime.terminate(username)])

@@ -5,9 +5,10 @@ import { PluginLibrary } from '../src/use-cases/plugin-library.js'
 import { PluginPreparationError, type LibraryPlugin, type PreparedPlugin } from '../src/domain/plugin-library.js'
 
 const revision = '9c2670d3bce5275e0d1610272958121af87787bb'
-const target = `0.1.46/${revision}`
+const target = `0.1.47/${revision}`
 
 it.each([
+  ['0.1.46', false],
   ['0.1.45', false],
   ['0.1.44', false],
   ['0.1.39', true],
@@ -59,8 +60,8 @@ it('limits verified preparations to their reviewed platform and runtime pairs', 
   expect(pluginCompatibilityPredecessors(`0.1.44/${revision}`)).not.toContain(`0.1.44/${revision}`)
   expect(pluginCompatibilityPredecessors(`0.1.45/${revision}`)).toContain(`0.1.44/${revision}`)
   expect(pluginCompatibilityPredecessors(target)).not.toContain(target)
-  expect(pluginCompatibilityPredecessors(`0.1.47/${revision}`)).toEqual([])
-  expect(pluginCompatibilityPredecessors('0.1.46/' + '0'.repeat(40))).toEqual([])
+  expect(pluginCompatibilityPredecessors(`0.1.48/${revision}`)).toEqual([])
+  expect(pluginCompatibilityPredecessors('0.1.47/' + '0'.repeat(40))).toEqual([])
   expect(pluginCompatibilityPredecessors(target + '/extra')).toEqual([])
 })
 

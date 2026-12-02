@@ -164,27 +164,34 @@ export class PlatformDatabase implements PlatformSql {
       await client.query('BEGIN').catch(error => {
         throw queryError(error)
       })
-      value = await operation({
-        query: async <Row extends QueryResultRow>(text: string, values: readonly unknown[] = []) => {
-          this.assertReady()
-          signal?.throwIfAborted()
-          try {
-            const response = await client.query<Row>(text, [...values])
-            const table = writtenTable(text, response.command)
-            if (table && response.rowCount !== 0) written.add(table)
-            const rows = response.rows
+      let active = true
+      try {
+        value = await operation({
+          query: async <Row extends QueryResultRow>(text: string, values: readonly unknown[] = []) => {
             this.assertReady()
-            return rows
-          } catch (error) {
-            throw queryError(error)
-          }
-        },
-      })
+            if (!active) throw Error('The transaction has ended')
+            signal?.throwIfAborted()
+            try {
+              const response = await client.query<Row>(text, [...values])
+              const table = writtenTable(text, response.command)
+              if (table && response.rowCount !== 0) written.add(table)
+              const rows = response.rows
+              this.assertReady()
+              return rows
+            } catch (error) {
+              throw queryError(error)
+            }
+          },
+        })
+      } finally {
+        active = false
+      }
       this.assertReady()
       signal?.throwIfAborted()
-      await client.query('COMMIT').catch(error => {
+      const completion = await client.query('COMMIT').catch(error => {
         throw queryError(error)
       })
+      if (completion.command !== 'COMMIT') throw Error('The transaction was rolled back')
       committed = true
       publications = this.recordWrites(written)
       this.assertReady()

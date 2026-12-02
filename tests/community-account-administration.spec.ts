@@ -278,3 +278,10 @@ describe('community account administration', () => {
     expect((await world.accounts.get('other'))?.admin).toBe(false)
   })
 })
+
+it('closes only the member connections after a composed password change', async () => {
+  const world = fixture()
+  const changed = await world.administration.resetMemberPassword('member', 'changed')
+  expect(changed.sessionEpoch).toBe(1)
+  expect(world.connected).toEqual(new Set(['other-device']))
+})

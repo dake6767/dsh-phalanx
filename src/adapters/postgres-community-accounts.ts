@@ -11,6 +11,8 @@ import type { CommunityGroupRecord } from '../domain/community-group.js'
 import { assertCommunityGroupRole, assertGroupDeletion, assertOrdinaryGroup, requiredCommunityGroup, validatedGroupName } from '../domain/community-group.js'
 import { AdvisoryLock, transactionLock } from './advisory-locks.js'
 
+export type WithinAccountTransaction = (sql: PlatformSql, account: CommunityAccountRecord) => Promise<void> | void
+
 export async function readCommunityUserSpace(sql: PlatformSql, username: string): Promise<CommunityUserSpaceRecord | undefined> {
   const [row] = await sql.query<Pick<AccountRow, 'space_id' | 'storage_key'>>('SELECT space_id, storage_key FROM dsh_phalanx.accounts WHERE username=$1', [
     username.toLowerCase(),
@@ -49,16 +51,24 @@ export class PostgresCommunityAccountStore implements CommunityAccountStorePort,
   async createFirstAdmin(input: CommunityCreateAccountInput): Promise<CommunityAccountRecord> {
     return await this.insert(input, true)
   }
-  async create(input: CommunityProvisionAccountInput): Promise<CommunityAccountRecord> {
-    return await this.insert(input, false)
+  async create(input: CommunityProvisionAccountInput, withinTransaction?: WithinAccountTransaction): Promise<CommunityAccountRecord> {
+    return await this.insert(input, false, withinTransaction)
   }
-  private async insert(input: CommunityProvisionAccountInput, firstAdmin: boolean): Promise<CommunityAccountRecord> {
+  private async insert(
+    input: CommunityProvisionAccountInput,
+    firstAdmin: boolean,
+    withinTransaction?: WithinAccountTransaction,
+  ): Promise<CommunityAccountRecord> {
     if (this.stopping) throw Error('Account creation has stopped')
     const values = validatedCommunityAccountInput(input)
     if (firstAdmin) validateCommunityPassword(values.password ?? '')
-    return await this.track(this.persist(values, firstAdmin))
+    return await this.track(this.persist(values, firstAdmin, withinTransaction))
   }
-  private async persist({ username, email, password, groupId: requestedGroup }: ReturnType<typeof validatedCommunityAccountInput>, firstAdmin: boolean) {
+  private async persist(
+    { username, email, password, groupId: requestedGroup }: ReturnType<typeof validatedCommunityAccountInput>,
+    firstAdmin: boolean,
+    withinTransaction?: WithinAccountTransaction,
+  ) {
     const digest = password === undefined ? null : await hashPassword(password)
     return await this.database.transaction(
       async sql => {
@@ -80,7 +90,9 @@ export class PostgresCommunityAccountStore implements CommunityAccountStorePort,
           [username, email || null, digest, firstAdmin, now, spaceId, storageKey, groupId],
         )
         if (firstAdmin) await sql.query('UPDATE dsh_phalanx.bootstrap_state SET completed=true WHERE id=1')
-        return publicRecord(row!)
+        const account = publicRecord(row!)
+        if (withinTransaction) await withinTransaction(sql, { ...account })
+        return account
       },
       created => {
         for (const listener of this.createdListeners) {
@@ -141,12 +153,15 @@ export class PostgresCommunityAccountStore implements CommunityAccountStorePort,
     const current = await this.row(this.database, username)
     return valid && row?.password_hash && current?.password_hash === row.password_hash && !current.disabled ? publicRecord(current) : undefined
   }
-  async resetPassword(username: string, password: string): Promise<void> {
+  async resetPassword(username: string, password: string, eligibility?: 'active-local'): Promise<void> {
     validateCommunityPassword(password)
     const digest = await hashPassword(password)
     await this.database.transaction(async sql => {
       await sql.query(transactionLock(AdvisoryLock.accounts))
       const current = await this.required(sql, username)
+      if (eligibility === 'active-local' && (current.disabled || !current.hasLocalPassword)) {
+        throw new BusinessRuleError('forbidden', 'An active account with a local password is required', 'account-inactive')
+      }
       await sql.query('UPDATE dsh_phalanx.accounts SET password_hash=$1,session_epoch=session_epoch+1,updated_at=$2 WHERE username=$3', [
         digest,
         Date.now(),
