@@ -272,7 +272,6 @@ describe('community public product entry', () => {
       '/admin/external',
       '/admin/records',
       '/admin/api/keys',
-      '/admin/api/credentials',
       '/admin/api/records',
       '/account/records',
       '/account/connect/test',
@@ -282,7 +281,18 @@ describe('community public product entry', () => {
       expect((await fetch(`${origin}${path}`, { headers: { cookie: adminCookie }, redirect: 'manual' })).status, path).toBe(404)
     }
     expect((await fetch(`${origin}/admin/api/groups`, { headers: { cookie: adminCookie } })).status).toBe(200)
+    expect((await fetch(`${origin}/admin/api/credentials`, { headers: { cookie: adminCookie } })).status).toBe(200)
     expect((await fetch(`${origin}/admin/api/plugins`, { headers: { cookie: adminCookie } })).status).toBe(200)
+    const credentialUrl = origin + '/admin/api/credentials'
+    const sendCredential = (url: string, body: object) =>
+      fetch(url, { method: 'POST', headers: { origin, cookie: adminCookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const escaped = '\\'.repeat(8192)
+    const accepted = await sendCredential(credentialUrl, { name: 'Escaped fixture', secret: escaped })
+    expect(accepted.status).toBe(201)
+    const item = (await accepted.json()) as { id: string; revision: number }
+    const rotated = await sendCredential(credentialUrl + '/' + item.id, { action: 'rotate', revision: item.revision, secret: '"'.repeat(8192) })
+    expect(rotated.status).toBe(200)
+    expect((await sendCredential(credentialUrl + '/' + item.id, { action: 'rotate', revision: item.revision + 1, secret: escaped + 'x' })).status).toBe(400)
     const createRequest = (body: unknown, requestOrigin = origin) =>
       fetch(`${origin}/admin/api/accounts`, {
         method: 'POST',
@@ -308,6 +318,7 @@ describe('community public product entry', () => {
     const memberCookie = await signIn(origin, 'member', 'member-password')
     expect((await fetch(`${origin}/`, { headers: { cookie: memberCookie } })).status).toBe(200)
     expect((await fetch(`${origin}/admin/api/groups`, { headers: { cookie: memberCookie } })).status).toBe(403)
+    expect((await fetch(`${origin}/admin/api/credentials`, { headers: { cookie: memberCookie } })).status).toBe(403)
     expect((await fetch(`${origin}/admin/api/plugins`, { headers: { cookie: memberCookie } })).status).toBe(403)
     expect(
       (

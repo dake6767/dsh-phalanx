@@ -10,7 +10,7 @@ export interface PluginInstalledServices {
   readonly configuration: InstalledServices<CatalogPluginServiceSlot>
 }
 export interface PluginAccessStorePort {
-  installedServices?(packageName: string): Promise<PluginInstalledServices | undefined>
+  installedServices?(packageName: string, mode?: 'configuration' | 'resolved'): Promise<PluginInstalledServices | undefined>
   installedServiceOwner?(packageName: string): Promise<string | undefined>
   serviceDeliveryGeneration?(packageName: string, serviceOrigin: string, integrity: string): Promise<string | undefined>
   saveInstalledServices?(

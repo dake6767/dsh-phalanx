@@ -339,3 +339,8 @@ html:has(.admin-shell) .provider-options .provider-choice.button[aria-pressed="t
 }
 
 .admin-extension-view { display: block; width: 100%; min-height: 70vh; border: 0; background: var(--surface); }
+
+@layer components {
+  .credential-list { list-style: none; margin: 0; padding: 0; }
+  .credential-list > li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; padding-block: 1rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+}

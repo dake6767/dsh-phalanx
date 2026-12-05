@@ -171,11 +171,18 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
 
     // Path two: enter the credential in the wizard, so execution is enabled once the install completes.
     await openWizard(page, card)
-    await wizard.getByLabel('TEAM_KEY').fill(secret)
+    await wizard.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'Use platform credential' }).click()
+    await wizard.getByRole('button', { name: 'New platform credential' }).click()
+    const credentialDialog = page.getByRole('dialog', { name: 'New platform credential' })
+    await credentialDialog.getByLabel('Credential name').fill('Team CLI credential')
+    await credentialDialog.getByLabel('Credential value').fill(secret)
+    await credentialDialog.getByRole('button', { name: 'Save changes' }).click()
+    await credentialDialog.waitFor({ state: 'hidden' })
     await wizard.getByRole('button', { name: 'Install entry', exact: true }).click()
     await wizard.getByText('Installed', { exact: true }).first().waitFor({ timeout: 60000 })
     await wizard.getByRole('button', { name: 'Close catalog entry details', exact: true }).click()
-    expect(await execution()).toMatchObject({ enabled: true, variables: [{ name: 'TEAM_KEY', configured: true }] })
+    expect(await execution()).toMatchObject({ enabled: true, variables: [{ name: 'TEAM_KEY', configured: true, credentialId: expect.any(String) }] })
     expect(await filesContaining(root, secret)).toEqual([])
     await uninstall(page, card)
     expect(await filesContaining(root, secret)).toEqual([])
@@ -220,7 +227,25 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
         { name: 'SECOND_KEY', configured: false },
       ],
     })
-    expect(await details.getByText('A credential is saved. Leave blank to keep it. Second provider API key', { exact: true }).count()).toBe(0)
+    const optionalKey = details.getByRole('group', { name: 'TEAM_KEY', exact: true })
+    await optionalKey.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'Use platform credential' }).click()
+    await optionalKey
+      .getByRole('button', { name: /Platform credential/u })
+      .first()
+      .click()
+    await page.getByRole('option', { name: /Team CLI credential/ }).click()
+    await details.getByRole('button', { name: 'Save credentials', exact: true }).click()
+    await expect.poll(execution).toMatchObject({ variables: [{ name: 'TEAM_KEY', credentialId: expect.any(String) }, { name: 'SECOND_KEY' }] })
+    await optionalKey.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'No credential' }).click()
+    await details.getByRole('button', { name: 'Save credentials', exact: true }).click()
+    await expect.poll(execution).toMatchObject({
+      variables: [
+        { name: 'TEAM_KEY', configured: false },
+        { name: 'SECOND_KEY', configured: false },
+      ],
+    })
     await details.getByRole('button', { name: 'Close catalog entry details', exact: true }).click()
     await uninstall(page, card)
     catalogFixture.publish(original.entries)
@@ -308,13 +333,26 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
       }),
     ).toBe(true)
     await wizard.getByLabel('TEAM_URL', { exact: true }).fill('https://service.example.test/v1')
-    await wizard.getByLabel('TEAM_KEY', { exact: true }).fill(secret)
+    await wizard
+      .getByRole('button', { name: /Credential source/u })
+      .first()
+      .click()
+    await page.getByRole('option', { name: 'Use platform credential' }).click()
+    await wizard.getByLabel('Search by name or notes').fill('Team CLI credential')
+    await wizard
+      .getByRole('button', { name: /Platform credential/u })
+      .first()
+      .click()
+    await page.getByRole('option', { name: /Team CLI credential/u }).click()
     await wizard.getByText('Second API', { exact: true }).click()
     await wizard.getByLabel('SECOND_ALIAS', { exact: true }).fill('fixture-second-key')
     await wizard.getByRole('button', { name: 'Close catalog entry details', exact: true }).click()
     const guard = page.getByRole('dialog', { name: 'Unsaved changes', exact: true })
     await guard.getByRole('button', { name: 'Continue editing', exact: true }).click()
-    expect(await wizard.getByLabel('TEAM_KEY', { exact: true }).inputValue()).toBe(secret)
+    await wizard
+      .getByRole('button', { name: /Team CLI credential/u })
+      .first()
+      .waitFor()
     let failed = false
     await page.route('**/admin/api/skills/execution/services?name=team-cli', async route => {
       if (route.request().method() === 'POST' && !failed) {
@@ -337,7 +375,7 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
       enabled: false,
       fields: [
         { name: 'TEAM_URL', value: 'https://service.example.test/v1' },
-        { name: 'TEAM_KEY', configured: true },
+        { name: 'TEAM_KEY', configured: true, credentialId: expect.any(String) },
       ],
     })
     await expect.poll(async () => (await stored()).slots[0].backends[1]).toMatchObject({ complete: true })
@@ -360,7 +398,22 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
     const settings = page.getByRole('region', { name: 'Service backends', exact: true })
     await settings.locator('summary').filter({ hasText: 'Compatible API' }).click()
     expect(await settings.getByLabel('TEAM_URL', { exact: true }).inputValue()).toBe('https://service.example.test/v1')
-    expect(await settings.getByLabel('TEAM_KEY', { exact: true }).inputValue()).toBe('')
+    await settings
+      .getByRole('button', { name: /Team CLI credential/u })
+      .first()
+      .waitFor()
+    const keyField = settings.getByRole('group', { name: 'TEAM_KEY', exact: true })
+    await keyField.getByText('TEAM_KEY', { exact: true }).waitFor()
+    await keyField.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'Enter inline' }).click()
+    await keyField.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'Use platform credential' }).click()
+    await keyField
+      .getByRole('button', { name: /Platform credential/u })
+      .first()
+      .click()
+    await page.getByRole('option', { name: /Team CLI credential/ }).click()
+    expect(await settings.getByRole('button', { name: 'Save configuration', exact: true }).first().isDisabled()).toBe(true)
     await settings.getByRole('button', { name: 'Enable', exact: true }).click()
     await expect.poll(firstBackend).toMatchObject({ enabled: true })
     await settings.getByRole('button', { name: 'Clear TEAM_KEY', exact: true }).click()
@@ -420,6 +473,32 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
       await wizard.getByRole('button', { name: 'Discard pending setup', exact: true }).click()
       await wizard.getByRole('button', { name: 'Close catalog entry details', exact: true }).click()
     }
+    const registry = origin + '/admin/api/credentials'
+    const teamKey = (await (await page.request.get(registry)).json()).find((row: { name: string }) => row.name === 'Team CLI credential')
+    const boundService = await page.request.post(origin + servicePath, {
+      headers: { origin },
+      data: {
+        revision: (await stored()).revision,
+        change: { action: 'save', slot: 'chat', backend: 'compatible', values: { TEAM_KEY: { credentialId: teamKey.id } } },
+      },
+    })
+    expect(boundService.ok(), await boundService.text()).toBe(true)
+    const alsoBound = await page.request.post(origin + servicePath, {
+      headers: { origin },
+      data: {
+        revision: (await stored()).revision,
+        change: {
+          action: 'save',
+          slot: 'chat',
+          backend: 'second',
+          values: {
+            SECOND_KEY: { credentialId: teamKey.id },
+            SECOND_ALIAS: { credentialId: teamKey.id },
+          },
+        },
+      },
+    })
+    expect(alsoBound.ok(), await alsoBound.text()).toBe(true)
     const detached = await page.request.post(origin + '/admin/api/suites', {
       headers: { origin },
       data: { action: 'detach', id: 'team-suite', input: { kind: 'skill', name: 'team-cli' } },
@@ -430,7 +509,40 @@ it('installs a delegated suite while skipping credentials, fills them in later, 
     await page.getByRole('button', { name: 'View skills in team-suite', exact: true }).click()
     await page.getByRole('button', { name: 'View skill team-cli', exact: true }).click()
     await page.getByRole('tab', { name: 'Platform execution', exact: true }).click()
-    await page.getByRole('textbox', { name: 'Blocked first arguments', exact: true }).fill('fixture-argument')
+    await settings.locator('summary').filter({ hasText: 'Compatible API' }).click()
+    expect(await settings.getByRole('button', { name: 'Enable', exact: true }).first().isDisabled()).toBe(true)
+    await settings.locator('summary').filter({ hasText: 'Second API' }).click()
+    const draftUrl = settings.getByRole('textbox', { name: 'SECOND_URL', exact: true })
+    await draftUrl.fill('https://draft.example.test')
+    const rulesField = page.getByRole('textbox', { name: 'Blocked first arguments', exact: true })
+    await rulesField.fill('before-unbinding')
+    await page.getByRole('button', { name: 'Save execution settings', exact: true }).click()
+    await page.getByText('Execution settings saved.', { exact: true }).waitFor()
+    expect(await draftUrl.inputValue()).toBe('https://draft.example.test')
+    const clearing = page.waitForResponse(response => response.url() === origin + servicePath && response.request().method() === 'POST')
+    await settings.getByRole('button', { name: 'Clear TEAM_KEY', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Clear saved credential', exact: true }).getByRole('button', { name: 'Clear saved credential', exact: true }).click()
+    expect((await clearing).status()).toBe(200)
+    await expect.poll(firstBackend).toMatchObject({ enabled: false, fields: [{ name: 'TEAM_URL' }, { name: 'TEAM_KEY', configured: false }] })
+    expect(await draftUrl.inputValue()).toBe('https://draft.example.test')
+    await draftUrl.fill((await stored()).slots[0].backends[1].fields[1].value)
+    for (const field of ['SECOND_KEY', 'SECOND_ALIAS']) {
+      const group = settings.getByRole('group', { name: field, exact: true })
+      await group.getByText(field, { exact: true }).waitFor()
+      await group
+        .getByRole('button', { name: /Team CLI credential/ })
+        .first()
+        .waitFor()
+      await settings.getByRole('button', { name: 'Clear ' + field, exact: true }).click()
+      const confirmation = page.getByRole('dialog', { name: 'Clear saved credential', exact: true })
+      await confirmation.getByRole('button', { name: 'Clear saved credential', exact: true }).click()
+      await confirmation.waitFor({ state: 'hidden' })
+    }
+    const deleted = await page.request.post(registry + '/' + teamKey.id, { headers: { origin }, data: { action: 'delete', revision: teamKey.revision } })
+    expect(deleted.ok(), await deleted.text()).toBe(true)
+    const blockedInput = page.getByRole('textbox', { name: 'Blocked first arguments', exact: true })
+    await blockedInput.fill('fixture-argument')
+    expect(await blockedInput.inputValue()).toBe('fixture-argument')
     await page.getByRole('button', { name: 'Save execution settings', exact: true }).click()
     await expect
       .poll(async () => (await execution()).commands)

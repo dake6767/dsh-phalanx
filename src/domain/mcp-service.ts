@@ -3,10 +3,14 @@ import { MAX_EXECUTION_TIMEOUT_SECONDS } from './execution-control.js'
 import type { CommunityMcpService, CommunityMcpInput, CommunityMcpTemplate, CommunityMcpTool, CommunityMcpSettings } from './admin-contract.js'
 import { HOP_HEADERS } from './plugin-upstream.js'
 import { BusinessRuleError } from './business-error.js'
-import { hasMcpDefaultCredentialSlot, mcpSecrets, redactMcpValue } from './mcp-protocol.js'
+import { hasMcpDefaultCredentialSlot, mcpTemplateCredentialNames, mcpSecrets, redactMcpValue } from './mcp-protocol.js'
 import { mcpPlatformCredentials, referencedMcpSecrets, retainedMcpSecrets } from './mcp-protected-values.js'
 
 export interface McpService extends CommunityMcpService {
+  readonly credentialId?: string
+  readonly credentialIds?: Readonly<Record<string, string>>
+  readonly unreadableCredentialIds?: readonly string[]
+  readonly rotationMasks?: readonly string[]
   /** Internal optimistic row token; management settings omit it. */
   readonly rowRevision?: string
   /** A lost-key reset keeps the draft while preventing preparation or projection. */
@@ -46,9 +50,26 @@ export interface McpService extends CommunityMcpService {
   readonly tools?: readonly CommunityMcpTool[]
   readonly testStatus?: 'untested' | 'passed' | 'failed'
 }
-const secretStatus = (value = '') => ({ configured: Boolean(value), last4: value.slice(-4) })
+function mcpSecretStatus(service: McpService) {
+  const short = [
+    ...(service.protectedValues ?? []),
+    ...(service.protectedCredentials ?? []),
+    ...(service.rotationMasks ?? []),
+    ...(service.credentialId ? [service.credential] : []),
+    ...Object.keys(service.credentialIds ?? {}).map(name => service.credentials?.[name]),
+  ].filter((value): value is string => Boolean(value && value.length <= 4))
+  return (value = '', credentialId?: string) => {
+    const suffix = value.slice(-4)
+    return {
+      configured: Boolean(value || credentialId),
+      last4: redactMcpValue(suffix, short) === suffix ? suffix : '',
+      ...(credentialId ? { credentialId } : {}),
+    }
+  }
+}
 export function mcpProtectedFields(service: McpService): Readonly<Record<string, { configured: boolean; last4: string }>> {
   const known = mcpSecrets(service),
+    secretStatus = mcpSecretStatus(service),
     fields: Record<string, { configured: boolean; last4: string }> = {}
   const protect = (name: string, value: string) => {
     if (value && redactMcpValue(value, known) !== value) fields[name] = secretStatus(value)
@@ -67,7 +88,8 @@ export function mcpProtectedFields(service: McpService): Readonly<Record<string,
   return fields
 }
 export function mcpSettings(service: McpService): CommunityMcpSettings {
-  const protectedFields = mcpProtectedFields(service),
+  const secretStatus = mcpSecretStatus(service),
+    protectedFields = mcpProtectedFields(service),
     known = mcpSecrets(service)
   const text = (name: string, value: string) => (protectedFields[name] ? '' : value)
   return {
@@ -77,8 +99,13 @@ export function mcpSettings(service: McpService): CommunityMcpSettings {
     ...(service.display ? { display: redactMcpValue(service.display, known) as NonNullable<McpService['display']> } : {}),
     generation: service.generation,
     protectedFields,
-    credential: secretStatus(service.credential),
-    credentials: Object.fromEntries(Object.entries(service.credentials ?? {}).map(([name, value]) => [name, secretStatus(value)])),
+    credential: secretStatus(service.credential, service.credentialId),
+    credentials: Object.fromEntries(
+      Object.entries(service.credentials ?? {}).map(([name, value]) => [
+        name,
+        secretStatus(value, service.credentialIds && Object.hasOwn(service.credentialIds, name) ? service.credentialIds[name] : undefined),
+      ]),
+    ),
     run: service.run
       ? {
           ...service.run,
@@ -88,13 +115,18 @@ export function mcpSettings(service: McpService): CommunityMcpSettings {
           env: service.run.env.map(row => ({ name: row.name, ...secretStatus(row.value) })),
         }
       : null,
-    credentialNames: Object.keys(service.credentials ?? {}).filter(name => Boolean(service.credentials?.[name])),
+    credentialNames: [
+      ...new Set([
+        ...Object.keys(service.credentials ?? {}).filter(name => Boolean(service.credentials?.[name] || service.credentialIds?.[name])),
+        ...mcpTemplateCredentialNames([...(service.headers ?? []), ...(service.query ?? []), ...(service.run?.env ?? [])]),
+      ]),
+    ],
     published: service.published ?? false,
     required: service.required ?? false,
     name: service.name,
     description: String(redactMcpValue(service.description, known)),
     url: text('url', service.url),
-    credentialConfigured: Boolean(service.credential),
+    credentialConfigured: Boolean(service.credential || service.credentialId),
     headers: (service.headers ?? []).map(row => ({ name: row.name, ...secretStatus(row.value) })),
     query: (service.query ?? []).map(row => ({ name: row.name, ...secretStatus(row.value) })),
     disabledTools: service.disabledTools ?? [],
@@ -149,13 +181,35 @@ export function mergeMcpInput(
         : row
     })
   }
+  const activeId = input.credentialId
+  if (activeId !== undefined && (typeof activeId !== 'string' || !activeId || input.credential || input.clearCredential)) throw invalid()
+  const credentialId = activeId ?? (input.clearCredential || input.credential ? undefined : previous?.credentialId)
+  const credentialIds = { ...previous?.credentialIds }
   const credentials = { ...previous?.credentials }
+  if (input.credentialIds !== undefined && (!input.credentialIds || typeof input.credentialIds !== 'object' || Array.isArray(input.credentialIds)))
+    throw invalid()
+  for (const [name, id] of Object.entries(input.credentialIds ?? {})) {
+    if (
+      !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(name) ||
+      typeof id !== 'string' ||
+      !id ||
+      (input.credentials && Object.hasOwn(input.credentials, name) && input.credentials[name]) ||
+      input.removeCredentials?.includes(name)
+    )
+      throw invalid()
+    if (credentialIds[name] !== id) credentials[name] = ''
+    credentialIds[name] = id
+  }
   if (input.credentials !== undefined && (!input.credentials || typeof input.credentials !== 'object' || Array.isArray(input.credentials))) throw invalid()
   for (const [name, value] of Object.entries(input.credentials ?? {})) {
-    if (value !== '') credentials[name] = value
+    if (value !== '') {
+      delete credentialIds[name]
+      credentials[name] = value
+    }
   }
   for (const name of input.removeCredentials ?? []) {
-    if (input.credentials?.[name]) throw invalid()
+    if (input.credentials && Object.hasOwn(input.credentials, name) && input.credentials[name]) throw invalid()
+    delete credentialIds[name]
     delete credentials[name]
   }
   let run = input.run === undefined ? (previous?.run ?? null) : input.run
@@ -195,6 +249,7 @@ export function mergeMcpInput(
     }
   } else if (input.retainedArguments?.length) throw invalid()
   const supplied = { ...input } as CommunityMcpInput & { protectedValues?: readonly string[]; protectedCredentials?: readonly string[] }
+  delete (supplied as { credentialIds?: unknown }).credentialIds
   delete supplied.protectedValues
   delete supplied.protectedCredentials
   const display = mergeMcpDisplay(input.display, previous?.display)
@@ -204,12 +259,19 @@ export function mergeMcpInput(
     url: (input.url === '' || input.url === undefined) && fields.url ? previous!.url : input.url,
     run,
     credentials,
-    credential: input.clearCredential ? '' : input.credential === '' || input.credential === undefined ? (previous?.credential ?? '') : input.credential,
+    ...(credentialId ? { credentialId } : {}),
+    ...(Object.keys(credentialIds).length ? { credentialIds } : {}),
+    credential:
+      input.clearCredential || (activeId && activeId !== previous?.credentialId)
+        ? ''
+        : input.credential === '' || input.credential === undefined
+          ? (previous?.credential ?? '')
+          : input.credential,
     headers: rows(input.headers, previous?.headers, true),
     query: rows(input.query, previous?.query),
   }
   const known = previous ? mcpSecrets(previous) : []
-  const platformCredentials = previous ? mcpPlatformCredentials(previous) : []
+  const platformCredentials = previous ? [...mcpPlatformCredentials(previous), ...(previous.rotationMasks ?? [])] : []
   if (merged.run?.location === 'member' && previous?.run?.location !== 'member' && referencedMcpSecrets({ run: merged.run }, platformCredentials).length)
     throw invalid()
   const protectedValues = retainedMcpSecrets(merged, known)
@@ -331,7 +393,11 @@ export function validateMcpSettings(value: CommunityMcpInput & Pick<McpService, 
   }
   if (
     value.run?.location === 'member' &&
-    (value.credential || Object.values(value.credentials ?? {}).some(Boolean) || value.run.env.some(row => /\{credential(?::[^}]+)?\}/u.test(row.value)))
+    (value.credentialId ||
+      Object.keys(value.credentialIds ?? {}).length ||
+      value.credential ||
+      Object.values(value.credentials ?? {}).some(Boolean) ||
+      value.run.env.some(row => /\{credential(?::[^}]+)?\}/u.test(row.value)))
   )
     throw invalid()
   if (

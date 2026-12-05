@@ -112,10 +112,13 @@ it.skipIf(!runtimeSettings.containerImage)(
         .poll(async () => ((await (await request('plugins')).json()) as CommunityPluginView[])[0]?.stage, { timeout: 180000 })
         .toMatch(/^(available|failed)$/u)
       expect(((await (await request('plugins')).json()) as CommunityPluginView[])[0]).toMatchObject({ stage: 'available' })
+      const keyResponse = await request('credentials', { name: 'Shared search key', secret: 'fictional-platform-secret' })
+      expect(keyResponse.ok).toBe(true)
+      const shared = await keyResponse.json()
       const upstreamInput = {
         name: 'search',
         baseUrl: `http://127.0.0.1:${address.port}/anysearch`,
-        credential: 'fictional-platform-secret',
+        credentialId: shared.id,
         headers: [{ name: 'Authorization', value: 'Bearer {credential}' }],
       }
       expect((await request('plugins/upstreams' + query, { action: 'save', upstream: upstreamInput })).status).toBe(200)
@@ -221,7 +224,7 @@ it.skipIf(!runtimeSettings.containerImage)(
       for (const ref of refs) expect((await credentialFacts())[ref]).toEqual({ source: 'env', matchesEnvironment: true })
       expect(received.every(row => row.authorization === 'Bearer fictional-platform-secret')).toBe(true)
       expect((await (await request(`groups/${group.id}/plugins`)).json()).pendingMembers).toEqual([])
-      await request('plugins/upstreams' + query, { action: 'save', upstream: { ...upstreamInput, credential: 'rotated-platform-secret' } })
+      expect((await request('credentials/' + shared.id, { action: 'rotate', revision: shared.revision, secret: 'rotated-platform-secret' })).ok).toBe(true)
       expect((await (await request(`groups/${group.id}/plugins`)).json()).pendingMembers).toEqual([])
       await search()
       expect(received.at(-1)?.authorization).toBe('Bearer rotated-platform-secret')
@@ -433,6 +436,7 @@ async function verifyNativePluginServiceGateway() {
     const current = await api(services)
     return await api(services, { revision: current.revision, change })
   }
+  const nativeKey = await api('credentials', { name: 'Native image key', secret: 'fictional-image-seedream' })
   for (const [slot, name, suffix] of [
     ['chat', 'openai', 'v1'],
     ['image', 'openai', 'v1'],
@@ -442,7 +446,11 @@ async function verifyNativePluginServiceGateway() {
       action: 'save',
       slot,
       backend: name,
-      values: { endpoint: provider + '/' + suffix, key: `fictional-${slot}-${name}`, model: `fixture-${slot}-${name}` },
+      values: {
+        endpoint: provider + '/' + suffix,
+        key: name === 'seedream' ? { credentialId: nativeKey.id } : `fictional-${slot}-${name}`,
+        model: `fixture-${slot}-${name}`,
+      },
     })
   }
   const home = join(await memberSpacePath(runtime.dataRoot, 'member'), 'home')
@@ -677,7 +685,7 @@ export function apply(ctx) {
     { path: '/v3/images/generations', auth: 'Bearer fictional-image-seedream', body: { prompt: 'draw from text' } },
     { path: '/v3/images/generations', auth: 'Bearer fictional-image-seedream', body: { image: [reference] } },
   ])
-  await configure({ action: 'save', slot: 'image', backend: 'seedream', values: { key: 'fictional-image-seedream-rotated' } })
+  await api('credentials/' + nativeKey.id, { action: 'rotate', revision: nativeKey.revision, secret: 'fictional-image-seedream-rotated' })
   expect((await call('image', 'seedream', { prompt: 'same instance after rotation' })).status).toBe(200)
   expect(observed.at(-1)).toMatchObject({ auth: 'Bearer fictional-image-seedream-rotated' })
   const previousGrant = grants.get('image-seedream')!

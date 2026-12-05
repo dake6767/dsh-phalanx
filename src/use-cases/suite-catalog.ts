@@ -246,16 +246,17 @@ export class SuiteCatalog {
       const identity = accepted.expected === undefined ? undefined : suitePreviewIdentity(accepted.expected)
       if (identity && (record.version !== identity.version || record.contentHash !== identity.contentHash))
         throw new BusinessRuleError('conflict', 'The catalog install preview changed. Review the entry again.', 'suite-preview-changed')
-      const credentials = suiteCredentialsInput(accepted.input),
+      const credentials = suiteCredentialsInput(accepted.input, true),
         execution = this.execution
       if (!execution) throw invalidRequest()
       const owners = record.entries.flatMap(item => (item.kind === 'execution' ? [suiteExecutionOwner(item.name)] : []))
       const definitions = await Promise.all(owners.map(async owner => ({ owner, names: (await execution.suiteExecutionStatus(owner)).variables ?? [] })))
       if (!definitions.length || Object.keys(credentials).some(name => !definitions.some(row => row.names.includes(name)))) throw invalidRequest()
-      for (const { owner, names } of definitions) {
+      const changes = definitions.flatMap(({ owner, names }) => {
         const values = Object.fromEntries(Object.entries(credentials).filter(([name]) => names.includes(name)))
-        if (Object.keys(values).length) await execution.saveSuiteCredentials(suiteInstallOrigin(id), owner, values)
-      }
+        return Object.keys(values).length ? [{ owner, credentials: values }] : []
+      })
+      if (changes.length) await execution.saveSuiteCredentialBatch(suiteInstallOrigin(id), changes)
     })
   }
   async update(actor: CommunityAccountActor, id: string): Promise<CommunitySuiteInstallView> {

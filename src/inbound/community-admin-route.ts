@@ -1,3 +1,4 @@
+import type { PlatformCredentials } from '../use-cases/platform-credentials.js'
 import { isCatalogPluginDistributionIdentity } from '../domain/plugin-group-contract.js'
 import { installedServicesRoute } from './installed-services-route.js'
 import { memberInstanceRoute } from './member-instance-route.js'
@@ -109,6 +110,7 @@ export function createCommunityAdminRoute(deps: {
   readonly models: SharedModelAdministration
   readonly environment: CommunityEnvironmentRecovery
   readonly downloads?: DownloadSources
+  readonly credentials: PlatformCredentials
   readonly platformSearch: PlatformSearchSettings
   readonly platformVoice: PlatformVoice
   readonly systemStatus?: CommunitySystemStatus

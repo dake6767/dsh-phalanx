@@ -1,6 +1,8 @@
+import type { PlatformCredentialLabel } from '../domain/platform-credential-contract.js'
 import type { ContributionReceipt } from '../domain/contribution-receipt.js'
 import type { PluginUpstream } from '../domain/plugin-upstream.js'
 export interface PluginUpstreamsPort {
+  linkedCredentials?(packageName: string): Promise<readonly PlatformCredentialLabel[]>
   authorizationRevision?(packageName: string): string
   revision?(packageName: string): string | Promise<string>
   snapshot?(

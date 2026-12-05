@@ -2,7 +2,10 @@ import type { McpService } from './mcp-service.js'
 import { mcpSecrets, redactMcpValue } from './mcp-protocol.js'
 
 type Connection = Partial<
-  Pick<McpService, 'url' | 'credential' | 'credentials' | 'headers' | 'query' | 'run' | 'protectedValues' | 'protectedCredentials' | 'catalogUpdate'>
+  Pick<
+    McpService,
+    'url' | 'credential' | 'credentials' | 'headers' | 'query' | 'run' | 'protectedValues' | 'rotationMasks' | 'protectedCredentials' | 'catalogUpdate'
+  >
 >
 
 /** Named platform credentials retain their origin while any connection still references them. */
@@ -13,6 +16,7 @@ export function mcpPlatformCredentials(service: Connection): readonly string[] {
         service.credential ?? '',
         ...Object.values(service.credentials ?? {}),
         ...(service.protectedCredentials ?? []),
+        ...referencedMcpSecrets(service, service.rotationMasks ?? []),
         ...(service.catalogUpdate?.candidate ? mcpPlatformCredentials(service.catalogUpdate.candidate) : []),
       ].filter(Boolean),
     ),

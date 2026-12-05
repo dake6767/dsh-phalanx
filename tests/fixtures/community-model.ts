@@ -4,6 +4,7 @@ import { hasToolResult, latestHumanText, streamGatedText, streamText, streamTool
 
 /** Official Messages SSE fixture with deterministic release/disconnect handshakes. */
 export async function startCommunityModel(port = 0) {
+  let expectedKey = 'community-provider-fixture-key'
   let markCancelled!: () => void
   const cancelled = new Promise<void>(resolve => {
     markCancelled = resolve
@@ -23,7 +24,7 @@ export async function startCommunityModel(port = 0) {
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(Buffer.from(chunk as Uint8Array))
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { max_tokens?: number }
-      if (request.url !== '/anthropic/v1/messages' || request.headers['x-api-key'] !== 'community-provider-fixture-key') {
+      if (request.url !== '/anthropic/v1/messages' || request.headers['x-api-key'] !== expectedKey) {
         response.writeHead(401)
         response.end('Unexpected fixture credential')
         return
@@ -95,6 +96,9 @@ export async function startCommunityModel(port = 0) {
   await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve))
   return {
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    setExpectedKey(key: string) {
+      expectedKey = key
+    },
     cancelled,
     release,
     requests,

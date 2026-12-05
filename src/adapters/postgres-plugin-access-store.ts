@@ -1,3 +1,12 @@
+import {
+  nativePluginCredentialSlots,
+  lockPluginCredentials,
+  pluginCredentialRows,
+  replacePluginCredentials,
+  type PluginCredentialRows,
+} from './postgres-plugin-credential-bindings.js'
+import { resolvePlatformCredential } from './postgres-platform-credentials.js'
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import { installedServiceConflict, mapInstalledServiceSecrets, resetInstalledServiceBackends } from '../domain/installed-services.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -27,6 +36,7 @@ interface Row extends Record<string, unknown> {
   fields: Field[]
   commit_version: string
   secrets: SecretRow[]
+  bindings: PluginCredentialRows
 }
 interface SecretRow extends Record<string, unknown> {
   package_name: string
@@ -67,6 +77,18 @@ function mapRecord(record: AccessRecord, visit: (position: Field, value: string)
   }
 }
 
+function serviceBindings(configuration: PluginInstalledServices['configuration'] | undefined) {
+  const bindings = new Map<string, string>()
+  const slot = nativePluginCredentialSlots(configuration)
+  if (configuration)
+    mapInstalledServiceSecrets(configuration, (position, value) => {
+      const id = configuration.credentialIds?.[position]
+      if (id) bindings.set(slot(position), id)
+      return value
+    })
+  return bindings
+}
+
 /** Reset current and rollback values together, preserving receipt and checkpoint ownership. */
 export function resetPluginAccessSecrets(record: AccessRecord): AccessRecord {
   const next = mapRecord(record, () => '')
@@ -86,7 +108,10 @@ export function resetPluginAccessSecrets(record: AccessRecord): AccessRecord {
 export class PostgresPluginAccessStore implements PluginAccessStorePort {
   private initialized = false
   private readonly lifecycle = new PlatformStoreLifecycle('Plugin access storage')
-  constructor(private readonly connection: PluginRepositoryConnection) {}
+  constructor(
+    private readonly connection: PluginRepositoryConnection,
+    private readonly rules = platformCredentialRules,
+  ) {}
   initialize(): Promise<void> {
     return this.lifecycle.initialize(async () => {
       this.initialized = true
@@ -104,9 +129,14 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
   private cipher() {
     return 'sql' in this.connection ? this.connection.cipher : this.connection.cipher()
   }
-  private async read(sql: PlatformSql, packageName: string): Promise<{ record: AccessRecord; version: number }> {
+  private async read(
+    sql: PlatformSql,
+    packageName: string,
+    mode: 'configuration' | 'resolved' = 'configuration',
+  ): Promise<{ record: AccessRecord; version: number }> {
     const [row] = await sql.query<Row>(
       `SELECT package_name,configuration,fields,commit_version,
+        ${pluginCredentialRows('plugin-service', 'plugin_access_settings')} AS bindings,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('scope',scope,'field',field,'value',value)) FROM dsh_phalanx.plugin_access_secrets WHERE package_name=plugin_access_settings.package_name),'[]'::jsonb) AS secrets
        FROM dsh_phalanx.plugin_access_settings WHERE package_name=$1`,
       [packageName],
@@ -114,19 +144,26 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
     if (!row) return { record: {}, version: 0 }
     const fields = new Set(row.fields.map(fieldId)),
       values = new Map(row.secrets.map(secret => [fieldId(secret), secret.value]))
-    const record = mapRecord(row.configuration, (position, value) =>
-      fields.has(fieldId(position))
+    const slot = nativePluginCredentialSlots(row.configuration.services?.configuration)
+    const record = mapRecord(row.configuration, (position, value) => {
+      const id = position.scope === 'services' && row.configuration.services?.configuration.credentialIds?.[position.field]
+      if (id) {
+        const ref = row.bindings[slot(position.field)]
+        if (!ref || ref.id !== id) throw Error('Native plugin credential reference could not be loaded')
+        return mode === 'resolved' ? resolvePlatformCredential(this.cipher(), id, ref.secret) : ''
+      }
+      return fields.has(fieldId(position))
         ? accessSecrets.decrypt(this.cipher(), recordOf(packageName, position), position.field, values.get(fieldId(position))!)
-        : value,
-    )
+        : value
+    })
     return { record, version: Number(row.commit_version) }
   }
-  private async record(packageName: string): Promise<AccessRecord> {
+  private async record(packageName: string, mode: 'configuration' | 'resolved' = 'configuration'): Promise<AccessRecord> {
     this.ready()
-    return pluginTransaction(this.connection, async sql => (await this.read(sql, packageName)).record)
+    return pluginTransaction(this.connection, async sql => (await this.read(sql, packageName, mode)).record)
   }
-  async installedServices(packageName: string) {
-    return (await this.record(packageName)).services
+  async installedServices(packageName: string, mode: 'configuration' | 'resolved' = 'resolved') {
+    return (await this.record(packageName, mode)).services
   }
   /** Native delivery needs the installed definition identity even when a provider secret is unavailable. */
   async installedServiceOwner(packageName: string): Promise<string | undefined> {
@@ -172,6 +209,7 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
       },
       undefined,
       origin,
+      serviceBindings(configuration),
     )
   }
   async get(packageName: string) {
@@ -284,11 +322,13 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
     change: (record: AccessRecord) => { record: AccessRecord; result: T },
     expectedRevision?: string,
     expectedOrigin?: string | null,
+    bindings?: ReadonlyMap<string, string>,
   ): Promise<T> {
     this.lifecycle.assertAccepting()
     this.ready()
     return this.lifecycle.write(() =>
       pluginTransaction(this.connection, async sql => {
+        const validate = bindings ? await lockPluginCredentials(sql, this.cipher(), 'plugin-service', packageName, bindings, this.rules) : undefined
         const [plugin] = await sql.query<{ suite_origin: string | null }>(
           'SELECT suite_origin FROM dsh_phalanx.plugin_library WHERE package_name=$1 FOR UPDATE',
           [packageName],
@@ -299,8 +339,10 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
         const previous = await this.read(sql, packageName)
         if (expectedRevision !== undefined && expectedRevision !== (previous.record.settings?.revision ?? 'none'))
           throw new BusinessRuleError('conflict', 'Platform configuration changed. Reload before saving.', 'platform-configuration-conflict')
+        validate?.(serviceBindings(previous.record.services?.configuration))
         const { record: next, result } = change(structuredClone(previous.record))
         if (isDeepStrictEqual(previous.record, next)) return result
+        if (bindings) await replacePluginCredentials(sql, 'plugin-service', packageName, bindings)
         await sql.query(
           `INSERT INTO dsh_phalanx.plugin_access_settings(package_name,configuration,fields,commit_version) VALUES($1,'{}','[]',0) ON CONFLICT(package_name) DO NOTHING`,
           [packageName],
@@ -308,7 +350,7 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
         const fields: Field[] = [],
           secrets: { position: Field; value: string }[] = []
         const metadata = mapRecord(next, (position, value) => {
-          if (value) {
+          if (value && !(position.scope === 'services' && next.services?.configuration.credentialIds?.[position.field])) {
             fields.push(position)
             secrets.push({ position, value })
           }
@@ -329,7 +371,8 @@ export class PostgresPluginAccessStore implements PluginAccessStorePort {
         }
         const oldValues = new Map<string, string>()
         mapRecord(previous.record, (position, value) => {
-          oldValues.set(fieldId(position), value)
+          if (!(position.scope === 'services' && previous.record.services?.configuration.credentialIds?.[position.field]))
+            oldValues.set(fieldId(position), value)
           return value
         })
         for (const { position, value } of secrets) {

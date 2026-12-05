@@ -14,7 +14,7 @@ export function imageUpstreamReady(upstream: PluginUpstream | undefined): upstre
 }
 
 export function imageUpstreamCredentialReady(upstream: PluginUpstream): boolean {
-  return !upstream.secretUnavailable && validImageCredential(upstream.credential)
+  return !upstream.secretUnavailable && (validImageCredential(upstream.credential) || Boolean(upstream.credentialId))
 }
 
 export const validImageCredential = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]+$/u.test(value)
@@ -69,11 +69,13 @@ export function mergeUpstreamInput(input: CommunityPluginUpstreamInput, prior?: 
   const unreadable = new Set(prior?.unreadableHeaders ?? prior?.headers.filter(header => !header.value).map(header => header.name))
   if (
     prior?.secretUnavailable &&
-    ((!input.credential && !input.clearCredential && !prior.credential) || input.headers.some(header => !header.value && unreadable.has(header.name)))
+    ((!input.credentialId && !input.credential && !input.clearCredential && !prior.credential) ||
+      input.headers.some(header => !header.value && unreadable.has(header.name)))
   ) {
     throw new BusinessRuleError('invalid', 'Replace the credential and all locked headers to repair this upstream', 'plugin-upstream-invalid')
   }
   const model = input.model ?? prior?.model
+  const credentialId = input.clearCredential || input.credential ? undefined : (input.credentialId ?? prior?.credentialId)
   return {
     name: input.name,
     baseUrl: input.baseUrl,
@@ -84,12 +86,13 @@ export function mergeUpstreamInput(input: CommunityPluginUpstreamInput, prior?: 
       name: header.name,
       value: header.value || prior?.headers.find(old => old.name.toLowerCase() === header.name.toLowerCase())?.value || '',
     })),
-    credential: input.clearCredential ? '' : input.credential || prior?.credential || '',
+    ...(credentialId ? { credentialId } : {}),
+    credential: input.clearCredential || input.credentialId ? '' : input.credential || prior?.credential || '',
     ...(input.testRequest !== undefined ? { testRequest: input.testRequest } : prior?.testRequest ? { testRequest: prior.testRequest } : {}),
   }
 }
-export function usesSharedPluginCredential(upstreams: readonly Pick<PluginUpstream, 'credential' | 'secretUnavailable'>[]): boolean {
-  return upstreams.some(row => row.credential.length > 0 || row.secretUnavailable)
+export function usesSharedPluginCredential(upstreams: readonly Pick<PluginUpstream, 'credential' | 'credentialId' | 'secretUnavailable'>[]): boolean {
+  return upstreams.some(row => row.credential.length > 0 || !!row.credentialId || row.secretUnavailable)
 }
 export class PluginUpstreamAccessError extends Error {
   constructor(
@@ -113,6 +116,8 @@ export function upstreamInput(input: CommunityPluginUpstreamInput): void {
     (input.model !== undefined && !validUpstreamModel(input.model)) ||
     (input.credential !== undefined && (typeof input.credential !== 'string' || /[^\x20-\x7e]/u.test(input.credential)))
   )
+    throw invalid()
+  if (input.credentialId !== undefined && (typeof input.credentialId !== 'string' || !input.credentialId.trim() || input.credential || input.clearCredential))
     throw invalid()
   if ((input.clearCredential !== undefined && typeof input.clearCredential !== 'boolean') || (input.clearCredential && input.credential)) throw invalid()
   let url: URL

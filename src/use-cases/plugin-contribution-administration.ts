@@ -56,7 +56,10 @@ export class PluginContributionAdministration implements PluginContributionAdmin
       ),
     }
     if (!input || !Array.isArray(input.upstreams) || input.upstreams.length > 128) throw this.invalid()
-    for (const upstream of input.upstreams) upstreamInput(upstream)
+    for (const upstream of input.upstreams) {
+      upstreamInput(upstream)
+      if (upstream.credentialId !== undefined) throw this.invalid()
+    }
     if (new Set(input.upstreams.map(row => row.name)).size !== input.upstreams.length) throw this.invalid()
     const existing = await this.upstreams.contributionList(actor, row.name)
     const checkedAccess = await this.access.validateContribution(actor, this.prepared(row), input.access, [
@@ -110,6 +113,7 @@ export class PluginContributionAdministration implements PluginContributionAdmin
   test(actor: CommunityAccountActor, row: MemberContribution, input: CommunityPluginUpstreamInput) {
     if (!this.upstreamTest) throw new BusinessRuleError('conflict', 'Upstream testing is unavailable.', 'contribution-unavailable')
     this.prepared(row)
+    if (input?.credentialId !== undefined) throw this.invalid()
     return this.upstreamTest.preview(actor, row.name, input)
   }
   private async configuration(packageName: string) {

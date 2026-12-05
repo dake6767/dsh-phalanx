@@ -1,3 +1,4 @@
+import type { SuiteCredentials } from '../../src/domain/suite-catalog'
 import type { CatalogServiceField } from '../../src/domain/suite-service-slots'
 import type { CommunityCatalogServiceDefinition } from '../../src/domain/suite-contract'
 import type { SuiteInstallServiceSettings } from '../../src/domain/suite-catalog'
@@ -21,19 +22,20 @@ export function serviceSlotKey(owner: CommunityCatalogServiceDefinition, slot: s
   return JSON.stringify([owner.kind, owner.name, slot])
 }
 
-export function missingServiceFields(fields: readonly CatalogServiceField[], values: Readonly<Record<string, string>>) {
-  const configured = (name: string) => Boolean(Object.hasOwn(values, name) && values[name]?.trim())
+export function missingServiceFields(fields: readonly CatalogServiceField[], values: SuiteCredentials) {
+  const configured = (name: string) =>
+    Boolean(Object.hasOwn(values, name) && (typeof values[name] === 'string' ? values[name].trim() : values[name]?.credentialId))
   const groups = new Set(fields.filter(field => field.requiredGroup && configured(field.name)).map(field => field.requiredGroup))
   return fields.filter(field => (field.required && !configured(field.name)) || (field.requiredGroup && !groups.has(field.requiredGroup)))
 }
 
-export function hasServiceDraft(values: Readonly<Record<string, string>>) {
-  return Object.values(values).some(value => value.trim())
+export function hasServiceDraft(values: SuiteCredentials) {
+  return Object.values(values).some(value => (typeof value === 'string' ? value.trim() : value.credentialId))
 }
 
 export function pluginServiceSettings(
   definitions: readonly CommunityCatalogServiceDefinition[],
-  drafts: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  drafts: Readonly<Record<string, SuiteCredentials>>,
 ): { settings: SuiteInstallServiceSettings[]; incomplete: boolean } {
   let incomplete = false
   const settings = definitions.flatMap(owner => {
@@ -43,7 +45,13 @@ export function pluginServiceSettings(
         const values = drafts[serviceDraftKey(owner, slot.id, backend.id)]
         if (!values || !hasServiceDraft(values)) return []
         incomplete ||= missingServiceFields(backend.fields, values).length > 0
-        return [{ slot: slot.id, backend: backend.id, values }]
+        return [
+          {
+            slot: slot.id,
+            backend: backend.id,
+            values: Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string' || value.credentialId)),
+          },
+        ]
       }),
     )
   })
@@ -56,7 +64,7 @@ function fieldSignature(fields: readonly CatalogServiceField[]) {
 
 export function catalogServiceActions(
   definitions: readonly CommunityCatalogServiceDefinition[],
-  drafts: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  drafts: Readonly<Record<string, SuiteCredentials>>,
   locale: 'en' | 'zh-CN',
   expected: { id: string; version: string; contentHash?: string },
   changedMessage: string,
@@ -69,7 +77,7 @@ export function catalogServiceActions(
       slot.backends.flatMap(backend => {
         const key = serviceDraftKey(owner, slot.id, backend.id)
         const values = drafts[key]
-        if (!values || !Object.values(values).some(value => value.trim())) return []
+        if (!values || !Object.values(values).some(value => (typeof value === 'string' ? value.trim() : value.credentialId))) return []
         return [
           {
             kind: 'service',

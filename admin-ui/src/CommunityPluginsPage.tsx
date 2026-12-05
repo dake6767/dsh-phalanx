@@ -445,10 +445,11 @@ export default function CommunityPluginsPage() {
                 />
               </Tabs.Panel>
               <Tabs.Panel id="access" className="plugin-settings-panel" shouldForceMount>
-                {detail.suiteOrigin ? (
+                {detail.suiteOrigin || detail.hasInstalledServices ? (
                   <CommunityInstalledServiceSettings
                     key={`${detail.packageName}:${serviceReset}`}
                     kind="plugin"
+                    detached={!detail.suiteOrigin}
                     name={detail.packageName}
                     onDraft={onServiceDraft}
                   />

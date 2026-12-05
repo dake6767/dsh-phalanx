@@ -1,7 +1,8 @@
+import { PostgresPlatformCredentials } from '../src/adapters/postgres-platform-credentials.js'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PostgresSharedModelStore } from '../src/adapters/postgres-shared-model-store.js'
 import { PostgresCommunityAccountStore } from '../src/adapters/postgres-community-accounts.js'
 import { SharedModelAdministration } from '../src/use-cases/shared-model-administration.js'
@@ -380,6 +381,42 @@ it('fans the committed state out to the attached member projections and fails cl
     await expect(store.save(state(3))).rejects.toMatchObject({ code: 'model-projection-pending', params: { revision: 3 } })
     expect(published).toEqual([0, 1, 2])
   } finally {
+    await database.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('withholds stale credentials after a failed refresh and reloads the committed key on demand', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'model-refresh-'))
+  const database = await openTestDatabase(root)
+  const credentials = new PostgresPlatformCredentials(database)
+  const store = new PostgresSharedModelStore(database, new FileSharedModelProjection(root))
+  try {
+    const row = await credentials.create({ name: 'Model key', notes: '', secret: 'fixture-before' })
+    await store.initialize()
+    await store.save({
+      revision: 1,
+      defaultModelId: 'chat',
+      providers: [
+        {
+          id: 'provider',
+          name: 'Shared',
+          baseUrl: 'https://example.test',
+          apiFormat: 'anthropic-messages',
+          enabled: true,
+          apiKey: '',
+          credentialId: row.id,
+          models: [{ id: 'chat', name: 'fixture', enabled: true, input: 'text' }],
+        },
+      ],
+    })
+    const updated = await credentials.change(row.id, { action: 'rotate', revision: 1, secret: 'fixture-after' }, () => {})
+    vi.spyOn(database, 'transaction').mockRejectedValueOnce(Error('temporary read failure'))
+    await expect(store.credentialsRotated(updated.references)).rejects.toThrow('temporary read failure')
+    expect(() => store.read()).toThrow()
+    await expect.poll(() => store.read().providers[0]?.apiKey).toBe('fixture-after')
+  } finally {
+    await store.close()
     await database.close()
     await rm(root, { recursive: true, force: true })
   }

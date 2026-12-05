@@ -1,3 +1,4 @@
+import { platformCredentialSchema } from './platform-credential-schema.js'
 import { accountSchema } from './platform-account-schema.js'
 import { memberBrowserSchema } from './platform-browser-schema.js'
 import { catalogSchema } from './platform-catalog-schema.js'
@@ -94,6 +95,8 @@ export const PLATFORM_TABLES = [
   'native_plugin_baselines',
   'native_plugin_history',
   'platform_search_settings',
+  'platform_credentials',
+  'platform_credential_references',
   'platform_voice_settings',
   'member_voice_preferences',
 ] as const
@@ -101,6 +104,8 @@ export const PLATFORM_TABLES = [
 export const PLATFORM_ROUTINES = [
   { name: 'remove_pending_contributions', since: 13 },
   { name: 'advance_resource_revision_on_account_delete', since: 14 },
+  { name: 'unlink_execution_credentials', since: 29 },
+  { name: 'unlink_plugin_credentials', since: 29 },
 ] as const
 export const PLATFORM_RELATIONS = [...PLATFORM_TABLES, 'usage_records_id_seq']
 export const platformCoreSchema = `CREATE SCHEMA IF NOT EXISTS dsh_phalanx;
@@ -222,6 +227,7 @@ export const PLATFORM_MIGRATIONS: readonly { readonly version: number; readonly 
   },
   { version: 27, name: 'member browser dependencies', sql: memberBrowserSchema },
   { version: 28, name: 'optional local account password', sql: 'ALTER TABLE dsh_phalanx.accounts ALTER COLUMN password_hash DROP NOT NULL;' },
+  { version: 29, name: 'platform credentials', sql: platformCredentialSchema },
 ]
 
 /** The newest version this code can prepare, always the last migration. */

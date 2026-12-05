@@ -1,4 +1,6 @@
 import { mapInstalledServiceSecrets } from '../domain/installed-services.js'
+import { lockCredentialBinding, replaceCredentialReference, resolvePlatformCredential } from './postgres-platform-credentials.js'
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import { executionCommandLock } from './advisory-locks.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -14,13 +16,14 @@ import { repositorySql, repositoryTransaction, type RowRepositoryConnection } fr
 import { PostgresRuntimeReferences } from './postgres-runtime-references.js'
 
 type Metadata = Omit<ExecutionConfiguration, 'variables' | 'rowRevision'> & {
-  variables: readonly { readonly name: string; readonly secret: boolean; readonly value?: string }[]
+  variables: readonly { readonly name: string; readonly secret: boolean; readonly value?: string; readonly credentialId?: string }[]
 }
 interface ConfigurationRow extends Record<string, unknown> {
   owner: string
   configuration: Metadata
   revision: string
   protected_values: readonly VariableRow[]
+  references: readonly { name: string; id: string; secret: PlatformSecretEnvelope }[]
   dependencies: readonly string[]
 }
 interface VariableRow extends Record<string, unknown> {
@@ -33,7 +36,10 @@ const serviceVariable = (position: string) => 'service/' + position
 /** Stateless owner rows and variable diffs; only accepted-write lifetime is held in process. */
 export class PostgresExecutionConfigurations implements ExecutionConfigurationStorePort {
   private readonly lifecycle = new PlatformStoreLifecycle('Execution configuration storage')
-  constructor(private readonly connection: RowRepositoryConnection) {}
+  constructor(
+    private readonly connection: RowRepositoryConnection,
+    private readonly rules = platformCredentialRules,
+  ) {}
   initialize(): Promise<void> {
     return this.lifecycle.initialize(async () => {
       this.cipher()
@@ -62,22 +68,35 @@ export class PostgresExecutionConfigurations implements ExecutionConfigurationSt
     const { rowRevision, runtimeDependencies, ...next } = structuredClone(configuration)
     void rowRevision
     const { services, ...settings } = next
-    const protectedValues = new Map(next.variables.filter(row => row.secret).map(row => [row.name, row.value]))
+    const protectedValues = new Map(next.variables.filter(row => row.secret && !row.credentialId).map(row => [row.name, row.value]))
+    const bindings = new Map<string, string>()
+    for (const row of next.variables) {
+      if (!row.credentialId) continue
+      if (!row.secret) throw new BusinessRuleError('invalid', 'Only secret variables may reference a credential.', 'execution-config-invalid')
+      bindings.set(row.name, row.credentialId)
+    }
     const metadata: Metadata = {
       ...settings,
       ...(services
         ? {
             services: mapInstalledServiceSecrets(services, (position, value) => {
-              protectedValues.set(serviceVariable(position), value)
+              const id = services.credentialIds?.[position]
+              if (id) bindings.set(serviceVariable(position), id)
+              else protectedValues.set(serviceVariable(position), value)
               return ''
             }),
           }
         : {}),
-      variables: next.variables.map(variable => (variable.secret ? { name: variable.name, secret: true } : variable)),
+      variables: next.variables.map(variable =>
+        variable.secret ? { name: variable.name, secret: true, ...(variable.credentialId ? { credentialId: variable.credentialId } : {}) } : variable,
+      ),
       ...(runtimeDependencies ? { runtimeDependencies: [] } : {}),
     }
     return await this.lifecycle.write(() =>
       repositoryTransaction(this.connection, async sql => {
+        for (const [slotKey, id] of [...bindings].sort((a, b) => a[1].localeCompare(b[1]))) {
+          await lockCredentialBinding(sql, this.cipher(), id, { ownerKind: 'skill-execution', ownerKey: owner, slotKey }, this.rules)
+        }
         const sources = owner.startsWith('skill:') ? await sql.query('SELECT name FROM dsh_phalanx.skills WHERE name=$1 FOR KEY SHARE', [owner.slice(6)]) : []
         if (!sources.length) throw new BusinessRuleError('missing', 'Execution owner is unavailable', 'skill-unavailable')
         const locked = (
@@ -114,12 +133,17 @@ export class PostgresExecutionConfigurations implements ExecutionConfigurationSt
           )
           if (!saved.length) throw this.changed()
         }
+        await sql.query(
+          "DELETE FROM dsh_phalanx.platform_credential_references WHERE owner_kind='skill-execution' AND owner_key=$1 AND NOT(slot_key=ANY($2::text[]))",
+          [owner, [...bindings.keys()]],
+        )
+        for (const [slotKey, id] of bindings) await replaceCredentialReference(sql, { ownerKind: 'skill-execution', ownerKey: owner, slotKey }, id)
         const names = [...protectedValues.keys()]
         await sql.query('DELETE FROM dsh_phalanx.execution_variables WHERE owner=$1 AND NOT(name=ANY($2::text[]))', [owner, names])
-        const previousValues = new Map(current?.variables.filter(row => row.secret).map(row => [row.name, row.value]))
+        const previousValues = new Map(current?.variables.filter(row => row.secret && !row.credentialId).map(row => [row.name, row.value]))
         if (current?.services)
           mapInstalledServiceSecrets(current.services, (position, value) => {
-            previousValues.set(serviceVariable(position), value)
+            if (!current.services?.credentialIds?.[position]) previousValues.set(serviceVariable(position), value)
             return value
           })
         for (const [name, value] of protectedValues) {
@@ -153,6 +177,9 @@ export class PostgresExecutionConfigurations implements ExecutionConfigurationSt
     const rows = await sql.query<ConfigurationRow>(
       `SELECT configurations.owner,configuration,revision,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('name',name,'value',value)) FROM dsh_phalanx.execution_variables WHERE owner=configurations.owner),'[]'::jsonb) AS protected_values,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('name',r.slot_key,'id',c.id,'secret',c.secret))
+         FROM dsh_phalanx.platform_credential_references r JOIN dsh_phalanx.platform_credentials c ON c.id=r.credential_id
+         WHERE r.owner_kind='skill-execution' AND r.owner_key=configurations.owner),'[]'::jsonb) AS references,
        ARRAY(SELECT dependency FROM dsh_phalanx.execution_runtime_dependencies WHERE owner_id=configurations.owner AND owner_scope='current' ORDER BY position) AS dependencies
        FROM dsh_phalanx.execution_configurations configurations${owner === undefined ? '' : ' WHERE configurations.owner=$1'} ORDER BY configurations.owner`,
       owner === undefined ? [] : [owner],
@@ -170,25 +197,43 @@ export class PostgresExecutionConfigurations implements ExecutionConfigurationSt
         (suiteOrigin !== undefined && (typeof suiteOrigin !== 'string' || !suiteOrigin.startsWith('suite:')))
       )
         throw Error('Execution configuration could not be loaded')
-      const decoded = row.configuration.variables.map(variable => ({
-        name: variable.name,
-        secret: variable.secret,
-        value: variable.secret
-          ? variableSecrets.decrypt(this.cipher(), JSON.stringify([row.owner, variable.name]), 'value', secrets.get(variable.name)!)
-          : (variable.value ?? ''),
-      }))
+      const references = new Map(row.references.map(ref => [ref.name, ref]))
+      const resolved = new Map<string, string>()
+      const decoded = row.configuration.variables.map(variable => {
+        if (variable.credentialId) {
+          const ref = references.get(variable.name)
+          if (!ref || ref.id !== variable.credentialId || !variable.secret) throw Error('Execution credential reference could not be loaded')
+          resolved.set(variable.name, resolvePlatformCredential(this.cipher(), ref.id, ref.secret))
+          return { name: variable.name, secret: true, credentialId: ref.id }
+        }
+        return {
+          name: variable.name,
+          secret: variable.secret,
+          value: variable.secret
+            ? variableSecrets.decrypt(this.cipher(), JSON.stringify([row.owner, variable.name]), 'value', secrets.get(variable.name)!)
+            : (variable.value ?? ''),
+        }
+      })
+      const configuration = executionConfiguration({
+        ...row.configuration,
+        variables: decoded,
+        ...(Object.hasOwn(row.configuration, 'runtimeDependencies') || names.length ? { runtimeDependencies: names } : {}),
+      })
       result.push({
         owner: row.owner,
         configuration: {
-          ...executionConfiguration({
-            ...row.configuration,
-            variables: decoded,
-            ...(Object.hasOwn(row.configuration, 'runtimeDependencies') || names.length ? { runtimeDependencies: names } : {}),
-          }),
+          ...configuration,
+          variables: configuration.variables.map(row => (row.credentialId ? { ...row, value: resolved.get(row.name)! } : row)),
           ...(services
             ? {
                 services: mapInstalledServiceSecrets(services, position => {
                   const name = serviceVariable(position)
+                  const id = services.credentialIds?.[position]
+                  if (id) {
+                    const ref = references.get(name)
+                    if (ref?.id !== id) throw Error('Execution service credential could not be loaded')
+                    return resolvePlatformCredential(this.cipher(), id, ref.secret)
+                  }
                   return variableSecrets.decrypt(this.cipher(), JSON.stringify([row.owner, name]), 'value', secrets.get(name)!)
                 }),
               }

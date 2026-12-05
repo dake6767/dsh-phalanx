@@ -152,3 +152,29 @@ it('rolls back preparation of every registered schema when a later migration fai
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it('upgrades schema 28 and preserves the exact stored search key envelope and the existing enabled setting', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'credential-migration-'))
+  const masterKeyPath = join(root, 'master.key')
+  const key = FilePlatformSecrets.create(masterKeyPath)
+  const security = { masterKeyPath, registry: key.registry() }
+  const connection = postgresConnection()
+  const schema = PLATFORM_SCHEMAS[0]!
+  const legacy = new PlatformDatabase(connection, security, [{ ...schema, migrations: schema.migrations.filter(entry => entry.version <= 28) }])
+  const current = new PlatformDatabase(connection, security)
+  try {
+    await legacy.initialize()
+    const envelope = key.encrypt({ table: 'platform_search_settings', recordId: '1', field: 'api_key' }, 'legacy-search-fixture')
+    await legacy.query('UPDATE dsh_phalanx.platform_search_settings SET enabled=true,api_key=$1 WHERE id=1', [JSON.stringify(envelope)])
+    await legacy.close()
+    await current.initialize()
+    expect(await current.query('SELECT credential_id,api_key FROM dsh_phalanx.platform_search_settings')).toEqual([{ credential_id: null, api_key: envelope }])
+    const { PostgresPlatformSearchSettings } = await import('../src/adapters/postgres-platform-search-settings.js')
+    expect(await new PostgresPlatformSearchSettings(current).credential()).toBe('legacy-search-fixture')
+    expect(await current.query('SELECT id FROM dsh_phalanx.platform_credentials')).toEqual([])
+  } finally {
+    key.close()
+    await Promise.all([legacy.close(), current.close()])
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -101,6 +101,7 @@ export function updateExecutionServiceDefinition(template: SuiteExecutionTemplat
     for (const [key, value] of settings) if (changed.has(value.slot)) settings.set(key, { ...value, enabled: false })
   }
   const fields = definition.slots.flatMap(slot => slot.backends.flatMap(backend => backend.fields.map(field => ({ slot, backend, field }))))
+  const credentialIds = { ...definition.credentialIds }
   const legacy = new Map(Object.entries(definition.legacyValues ?? {}))
   for (const value of retired) {
     const matches = fields.filter(row => row.field.name === value.name)
@@ -111,17 +112,20 @@ export function updateExecutionServiceDefinition(template: SuiteExecutionTemplat
       const previousValues = settings.get(key)?.values ?? {}
       if (!Object.hasOwn(previousValues, value.name)) {
         const values = Object.fromEntries([...Object.entries(previousValues), [value.name, value.value]])
+        if (value.credentialId) credentialIds[JSON.stringify([slot.id, backend.id, value.name])] = value.credentialId
         settings.set(key, { slot: slot.id, backend: backend.id, enabled: false, values })
         continue
       }
     }
     const retained = legacy.get(value.name)
     if (retained && retained !== value.value) throw installedServiceConflict()
+    if (value.credentialId) credentialIds[JSON.stringify([null, value.name])] = value.credentialId
     legacy.set(value.name, value.value)
   }
   return {
     ...definition,
     ownerVersion,
+    ...(Object.keys(credentialIds).length ? { credentialIds } : {}),
     settings: [...settings.values()],
     ...(legacy.size ? { legacyValues: Object.fromEntries(legacy) } : {}),
   }

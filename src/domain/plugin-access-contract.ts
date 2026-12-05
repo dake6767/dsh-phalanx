@@ -11,6 +11,7 @@ export interface CommunityPluginUpstreamTestResult {
   readonly truncated: boolean
 }
 export interface CommunityPluginUpstreamInput {
+  readonly credentialId?: string
   readonly clearCredential?: boolean
   readonly testRequest?: CommunityPluginUpstreamTestRequest | null
   readonly name: string

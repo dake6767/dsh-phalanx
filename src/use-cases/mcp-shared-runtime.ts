@@ -23,6 +23,7 @@ interface Running {
 export class McpSharedRuntime implements McpSharedRuntimePort {
   private readonly running = new Map<string, Running>()
   private readonly retiring = new Set<Running>()
+  private rotationEpoch = 0
   private stopped = false
   private cancelMaintenance: (() => void) | undefined
   constructor(
@@ -43,7 +44,9 @@ export class McpSharedRuntime implements McpSharedRuntimePort {
   }
   async connect(username: string, service: McpService, diagnostic: boolean): Promise<PluginUpstream> {
     if (this.stopped || service.run?.location !== 'shared' || !service.prepared) throw new ExecutionFailure('not-ready')
+    const epoch = this.rotationEpoch
     const current = await this.current(username, service.name, diagnostic)
+    if (epoch !== this.rotationEpoch) return this.connect(username, service, diagnostic)
     if (!current || !this.same(service, current)) throw new ExecutionFailure('not-ready')
     const key = JSON.stringify([username, service.name, diagnostic])
     const previous = this.running.get(key)
@@ -135,6 +138,19 @@ export class McpSharedRuntime implements McpSharedRuntimePort {
     this.running.set(key, { username, service, diagnostic, abort, target, done, pending, ready: false, activity: this.clock.now() })
     void done.catch(() => {})
     return target
+  }
+  async retireCredential(id: string, generations: readonly import('../ports/mcp-shared-runtime.js').McpCarrierGeneration[]): Promise<void> {
+    this.rotationEpoch++
+    const revoked = new Map(generations.map(row => [row.name, row.generation]))
+    const stopped: Promise<unknown>[] = []
+    for (const row of [...this.running.values(), ...this.retiring]) {
+      const previous = revoked.get(row.service.name)
+      if (previous === undefined || row.service.generation > previous) continue
+      if (row.service.credentialId !== id && !Object.values(row.service.credentialIds ?? {}).includes(id)) continue
+      row.abort.abort()
+      stopped.push(row.done)
+    }
+    await Promise.allSettled(stopped)
   }
   async reconcile(): Promise<void> {
     const stopped: Promise<unknown>[] = []

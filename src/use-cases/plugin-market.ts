@@ -1,3 +1,4 @@
+import { credentialLabel } from '../domain/platform-credential-contract.js'
 import type { CatalogPluginDistributionIdentity } from '../domain/plugin-group-contract.js'
 import { suiteInstallOrigin } from '../domain/suite-install.js'
 import type { CommunityMarketPageData, CommunityPluginContributionInfo } from '../domain/admin-contract.js'
@@ -42,7 +43,7 @@ export class PluginMarket {
     private readonly managed: Pick<MemberManagedPlugins, 'effective' | 'granted'>,
     private readonly runtimeRevision: string,
     private readonly pluginAccess?: Pick<MemberPluginAccessPort, 'snapshot'>,
-    private readonly upstreams?: Pick<PluginUpstreamsPort, 'list' | 'authorizationRevision'>,
+    private readonly upstreams?: Pick<PluginUpstreamsPort, 'list' | 'authorizationRevision' | 'linkedCredentials'>,
     private readonly localCopies?: Pick<PluginLocalCopies, 'view' | 'set'> & Partial<Pick<PluginLocalCopies, 'revision'>>,
     private readonly native?: MemberNativePluginJobs,
     private readonly libraryOperations = new KeyedOperations(),
@@ -97,8 +98,16 @@ export class PluginMarket {
     )
       throw new BusinessRuleError('conflict', 'Review the changed plugin impact.', 'plugin-impact-changed')
     if (expected && published && row.published) return
-    if (published && (await this.upstreams?.list(packageName))?.some(row => row.credential.length > 0) && confirmation?.confirmed !== true)
-      throw new BusinessRuleError('conflict', 'Confirm platform credential sharing', 'plugin-publication-credential-confirmation')
+    if (published && confirmation?.confirmed !== true) {
+      const names = (await this.upstreams?.linkedCredentials?.(packageName)) ?? []
+      if (names.length || (await this.shared(packageName)))
+        throw new BusinessRuleError(
+          'conflict',
+          'Confirm platform credential sharing',
+          'plugin-publication-credential-confirmation',
+          names.length ? { linkedCredentials: names.map(credentialLabel).join(', ') } : undefined,
+        )
+    }
     if (!published && (confirmation?.confirmed !== true || confirmation.selectedMembers !== (await this.selectedCount(packageName))))
       throw new BusinessRuleError('conflict', 'Review the affected selections before unpublishing.', 'plugin-impact-changed')
     // An interrupted unpublish must finish clearing choices before publication can resume.

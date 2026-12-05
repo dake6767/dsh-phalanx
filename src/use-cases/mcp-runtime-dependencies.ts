@@ -35,7 +35,7 @@ export class McpRuntimeDependencies implements McpRuntimePort {
     return this.configureWith(service, this.dependencies)
   }
   private async configureWith(service: McpService, mutations: Pick<RuntimeDependencyManaged, 'registerManaged' | 'promoteManaged'>): Promise<McpService> {
-    if (service.configurationRequired) return service
+    if (service.configurationRequired || service.unreadableCredentialIds?.length) return service
     validateMcpSettings(service)
     if (service.dependencyPromotion) {
       const { from, to } = service.dependencyPromotion

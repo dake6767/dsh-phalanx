@@ -1,6 +1,14 @@
 import type { McpService } from '../domain/mcp-service.js'
 import type { PluginUpstream } from '../domain/plugin-upstream.js'
 
+export interface McpCarrierGeneration {
+  readonly name: string
+  readonly generation: number
+}
+export interface McpCredentialRetirement {
+  retireCredential(id: string, generations: readonly McpCarrierGeneration[]): Promise<void>
+}
+
 export type McpSharedActivity =
   | { readonly type: 'activity' }
   | { readonly type: 'started' | 'cancelled'; readonly id: number }

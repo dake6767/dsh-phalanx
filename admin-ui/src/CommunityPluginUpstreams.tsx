@@ -15,6 +15,7 @@ import { CommunityApiRequestError, communityPluginUpstreams, updateCommunityPlug
 import { CommunityCopyError, usePlatformLanguage } from './CommunityLanguage'
 import CommunityDialog from './CommunityDialog'
 import CommunityField from './CommunityField'
+import CommunityCredentialPicker, { type CredentialSelection } from './CommunityCredentialPicker'
 import CommunityMessage from './CommunityMessage'
 import { useDraftGuard } from './useDraftGuard'
 
@@ -165,7 +166,10 @@ function UpstreamEditor({
   const [enabled, setEnabled] = useState(savedEnabled)
   const enabledChanged = managed && enabled !== savedEnabled
   const [credential, setCredential] = useState('')
-  const [clearCredential, setClearCredential] = useState(false)
+  const savedSelection: CredentialSelection = existing?.credentialId ? { mode: 'reference', id: existing.credentialId } : { mode: 'inline' }
+  const [selection, setSelection] = useState<CredentialSelection>(savedSelection)
+  const clearCredential = selection.mode === 'none'
+  const invalidSelection = (selection.mode === 'reference' && !selection.id) || (selection.mode === 'inline' && !!existing?.credentialId && !credential)
   const [headers, setHeaders] = useState<CommunityPluginUpstreamInput['headers']>(
     existing ? upstreamWriteInput(existing).headers : [{ name: 'Authorization', value: 'Bearer {credential}' }],
   )
@@ -185,7 +189,7 @@ function UpstreamEditor({
   const testDirty = clearTest || testMethod !== (existing?.testRequest?.method ?? 'GET') || testPath !== '' || testBody !== ''
   const dirty =
     enabledChanged ||
-    clearCredential ||
+    JSON.stringify(selection) !== JSON.stringify(savedSelection) ||
     testDirty ||
     name !== (existing?.name ?? '') ||
     baseUrl !== (existing?.baseUrl ?? '') ||
@@ -193,7 +197,7 @@ function UpstreamEditor({
     credential !== '' ||
     JSON.stringify(headers) !== JSON.stringify(existing ? upstreamWriteInput(existing).headers : [{ name: 'Authorization', value: 'Bearer {credential}' }])
   const save = async () => {
-    if (busy || conflict) return false
+    if (busy || conflict || invalidSelection) return false
     if (!existing && names.includes(name)) {
       setEditorTab('basic')
       setError(new CommunityCopyError('This upstream name already exists.'))
@@ -232,7 +236,7 @@ function UpstreamEditor({
           headers,
           testRequest,
           ...(managed ? { model: model.trim() } : {}),
-          ...(clearCredential ? { clearCredential: true } : credential ? { credential } : {}),
+          ...(clearCredential ? { clearCredential: true } : selection.mode === 'reference' ? { credentialId: selection.id } : credential ? { credential } : {}),
         },
       })
       setCredential('')
@@ -258,16 +262,45 @@ function UpstreamEditor({
     }
   }
   const guard = useDraftGuard(dirty, save, () => setCredential(''), busy)
-  const changeCredential = (value: string) => {
-    setCredential(value)
-    setClearCredential(false)
-  }
+  const credentialField = (
+    <CommunityCredentialPicker
+      selection={selection}
+      disabled={busy}
+      allowNone
+      onChange={next => {
+        setCredential('')
+        setSelection(next)
+      }}
+    >
+      <CommunityField
+        label={t(managed ? 'API key' : 'Platform credential')}
+        type="password"
+        value={credential}
+        onChange={setCredential}
+        disabled={busy}
+        placeholder={!managed && existing?.credential.configured ? `••••${existing.credential.last4}` : undefined}
+        description={t(
+          managed
+            ? repairing && !existing?.credential.configured
+              ? 'Saved upstream credentials could not be read. Re-enter them in the configuration.'
+              : existing?.credential.configured
+                ? 'Saved credential'
+                : 'No saved credential'
+            : existing?.credential.configured
+              ? 'Leave blank to keep the saved credential.'
+              : 'Enter the credential used by this upstream.',
+        )}
+        autoComplete="new-password"
+        required={managed && !existing?.credential.configured}
+      />
+    </CommunityCredentialPicker>
+  )
   const clearSavedCredential = existing?.credential.configured ? (
     <Button
       variant="secondary"
       isDisabled={busy}
       onPress={() => {
-        setClearCredential(value => !value)
+        setSelection(clearCredential ? savedSelection : { mode: 'none' })
         setCredential('')
       }}
     >
@@ -302,10 +335,11 @@ function UpstreamEditor({
               isDisabled={
                 busy ||
                 conflict ||
+                invalidSelection ||
                 !name ||
                 !baseUrl ||
                 (!existing && names.includes(name)) ||
-                (managed && (!model.trim() || (!credential && !existing.credential.configured))) ||
+                (managed && (!model.trim() || (selection.mode === 'inline' && !credential && !existing.credential.configured))) ||
                 repairHeaders.some(header => !header.value)
               }
             >
@@ -328,22 +362,7 @@ function UpstreamEditor({
           {managed ? (
             <>
               <CommunityField label={t('Upstream address')} type="url" value={baseUrl} onChange={setBaseUrl} disabled={busy} required />
-              <CommunityField
-                label={t('API key')}
-                type="password"
-                value={credential}
-                onChange={changeCredential}
-                disabled={busy}
-                description={t(
-                  repairing && !existing.credential.configured
-                    ? 'Saved upstream credentials could not be read. Re-enter them in the configuration.'
-                    : existing.credential.configured
-                      ? 'Saved credential'
-                      : 'No saved credential',
-                )}
-                autoComplete="new-password"
-                required={!existing.credential.configured}
-              />
+              {credentialField}
               {clearSavedCredential}
               <CommunityField label={t('Model name')} value={model} onChange={setModel} disabled={busy} required />
               {repairHeaders.length ? (
@@ -415,16 +434,7 @@ function UpstreamEditor({
                   required
                   description={t('HTTP(S) addresses, including private networks, are supported.')}
                 />
-                <CommunityField
-                  label={t('Platform credential')}
-                  type="password"
-                  value={credential}
-                  placeholder={existing?.credential.configured ? `••••${existing.credential.last4}` : undefined}
-                  onChange={changeCredential}
-                  disabled={busy}
-                  autoComplete="new-password"
-                  description={t(existing?.credential.configured ? 'Leave blank to keep the saved credential.' : 'Enter the credential used by this upstream.')}
-                />
+                {credentialField}
                 {clearSavedCredential}
               </Tabs.Panel>
               <Tabs.Panel id="headers" shouldForceMount data-editor-tab="headers">

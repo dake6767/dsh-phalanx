@@ -94,6 +94,7 @@ export class McpDesiredState implements McpStatePort {
     }
     await this.work.run(
       async rows => {
+        await rows.services.lockCredentialBindings?.(services.filter(service => targets.has(service.name)))
         for (const name of [...targets].sort()) await rows.services.lock(name, previous.versions.services[name] ?? 'none')
         const scope = runtime?.transaction?.(rows.runtime)
         if (runtime?.configure && !scope) throw Error('MCP runtime mutations require a shared transaction')

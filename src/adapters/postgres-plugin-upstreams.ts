@@ -1,3 +1,12 @@
+import {
+  lockPluginCredentials,
+  pluginCredentialRows,
+  pluginUpstreamSlot,
+  replacePluginCredentials,
+  type PluginCredentialRows,
+} from './postgres-plugin-credential-bindings.js'
+import { resolvePlatformCredential } from './postgres-platform-credentials.js'
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import { randomUUID } from 'node:crypto'
 import { BusinessRuleError } from '../domain/business-error.js'
 import type { ContributionReceipt } from '../domain/contribution-receipt.js'
@@ -19,6 +28,7 @@ interface SettingsRow extends Record<string, unknown> {
   revision: string
   receipt: ContributionReceipt | null
   secrets: SecretRow[]
+  bindings: PluginCredentialRows
 }
 interface SecretRow extends Record<string, unknown> {
   package_name: string
@@ -29,7 +39,13 @@ interface SecretRow extends Record<string, unknown> {
 }
 const recordId = (packageName: string, name: string) => JSON.stringify([packageName, name])
 const upstreamSecrets = protectedTable('plugin_upstreams')
-const protectedValues = ({ credential, headers, testRequest }: PluginUpstream) => [credential, headers, testRequest ?? null]
+const protectedValues = ({ credentialId, credential, headers, testRequest }: PluginUpstream) => [
+  credentialId ?? null,
+  credentialId ? '' : credential,
+  headers,
+  testRequest ?? null,
+]
+const comparable = (row: PluginUpstream) => (row.credentialId ? { ...row, credential: '' } : row)
 function configurationJson(upstreams: unknown): string {
   const ordered = (value: unknown): unknown =>
     Array.isArray(value)
@@ -48,7 +64,10 @@ function configurationJson(upstreams: unknown): string {
 export class PostgresPluginUpstreams implements PluginUpstreamsPort {
   private initialized = false
   private readonly lifecycle = new PlatformStoreLifecycle('Plugin upstream storage')
-  constructor(private readonly connection: PluginRepositoryConnection) {}
+  constructor(
+    private readonly connection: PluginRepositoryConnection,
+    private readonly rules = platformCredentialRules,
+  ) {}
   initialize(): Promise<void> {
     return this.lifecycle.initialize(async () => {
       this.initialized = true
@@ -69,6 +88,7 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
   private async load(sql: PlatformSql, packageName: string) {
     const settings = await sql.query<SettingsRow>(
       `SELECT package_name,configuration,revision,receipt,
+        ${pluginCredentialRows('plugin-upstream', 'plugin_upstream_settings')} AS bindings,
         COALESCE((SELECT jsonb_agg(to_jsonb(secret)) FROM dsh_phalanx.plugin_upstreams secret WHERE secret.package_name=plugin_upstream_settings.package_name),'[]'::jsonb) AS secrets
        FROM dsh_phalanx.plugin_upstream_settings WHERE package_name=$1`,
       [packageName],
@@ -92,7 +112,15 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
             }
           }
           const { testRequest: diagnostic, ...plain } = metadata
-          const credential = decode('credential', row?.credential, text => text) ?? ''
+          const binding = setting.bindings[pluginUpstreamSlot(metadata)]
+          let credential = ''
+          if (binding) {
+            try {
+              credential = resolvePlatformCredential(this.cipher(), binding.id, binding.secret)
+            } catch {
+              secretUnavailable = true
+            }
+          } else credential = decode('credential', row?.credential, text => text) ?? ''
           const testRequest = diagnostic
             ? (decode('testRequest', row?.test_request, text => JSON.parse(text) as NonNullable<PluginUpstream['testRequest']>) ?? null)
             : diagnostic
@@ -104,6 +132,7 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
           })
           return {
             ...plain,
+            ...(binding ? { credentialId: binding.id } : {}),
             credential,
             headers,
             ...(testRequest === undefined ? {} : { testRequest }),
@@ -121,6 +150,18 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
   async list(packageName: string): Promise<readonly PluginUpstream[]> {
     this.ready()
     return pluginTransaction(this.connection, async sql => (await this.load(sql, packageName)).plugins.get(packageName) ?? [])
+  }
+  async linkedCredentials(packageName: string) {
+    this.ready()
+    return pluginTransaction(
+      this.connection,
+      async sql =>
+        await sql.query<{ name: string; suffix: string }>(
+          `SELECT DISTINCT c.name,c.suffix FROM dsh_phalanx.platform_credential_references r
+      JOIN dsh_phalanx.platform_credentials c ON r.credential_id=c.id WHERE r.owner_key=$1 AND r.owner_kind IN ('plugin-upstream','plugin-service') ORDER BY c.name`,
+          [packageName],
+        ),
+    )
   }
   authorizationRevision(): string {
     this.ready()
@@ -168,6 +209,8 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
       receipt = structuredClone(contribution)
     return this.lifecycle.write(() =>
       pluginTransaction(this.connection, async sql => {
+        const bindings = new Map(next.flatMap(row => (row.credentialId ? [[pluginUpstreamSlot(row), row.credentialId] as const] : [])))
+        const validate = await lockPluginCredentials(sql, this.cipher(), 'plugin-upstream', packageName, bindings, this.rules)
         const pluginRevision = await this.lockRows(sql, packageName)
         const [current] = await sql.query<SettingsRow>(
           'SELECT package_name,configuration,revision,receipt FROM dsh_phalanx.plugin_upstream_settings WHERE package_name=$1 FOR UPDATE',
@@ -179,7 +222,8 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
         )
           throw new BusinessRuleError('conflict', 'Platform configuration changed. Reload before saving.', 'platform-configuration-conflict')
         const prior = (await this.load(sql, packageName)).plugins.get(packageName) ?? []
-        const unchanged = configurationJson(prior) === configurationJson(next)
+        validate(new Map(prior.flatMap(row => (row.credentialId ? [[pluginUpstreamSlot(row), row.credentialId] as const] : []))))
+        const unchanged = configurationJson(prior.map(comparable)) === configurationJson(next.map(comparable))
         const metadata = next.map(({ name, baseUrl, model, headers, testRequest, nativeServiceOnly, imageDisabled }) => ({
           name,
           baseUrl,
@@ -189,6 +233,7 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
           headers: headers.map(header => ({ name: header.name })),
           ...(testRequest !== undefined ? { testRequest: testRequest ? { method: testRequest.method } : null } : {}),
         }))
+        await replacePluginCredentials(sql, 'plugin-upstream', packageName, bindings)
         const revision = unchanged ? current!.revision : randomUUID()
         await sql.query<{ receipt: ContributionReceipt | null }>(
           `UPDATE dsh_phalanx.plugin_upstream_settings SET configuration=$2,revision=$3,receipt=COALESCE($4,receipt) WHERE package_name=$1 RETURNING receipt`,
@@ -222,7 +267,9 @@ export class PostgresPluginUpstreams implements PluginUpstreamsPort {
             [
               packageName,
               upstream.name,
-              JSON.stringify(upstreamSecrets.encrypt(this.cipher(), recordId(packageName, upstream.name), 'credential', upstream.credential)),
+              JSON.stringify(
+                upstream.credentialId ? null : upstreamSecrets.encrypt(this.cipher(), recordId(packageName, upstream.name), 'credential', upstream.credential),
+              ),
               JSON.stringify(
                 upstream.headers.map(header =>
                   upstreamSecrets.encrypt(this.cipher(), recordId(packageName, upstream.name), 'headers/' + header.name.toLowerCase(), header.value),

@@ -1,3 +1,4 @@
+import type { PlatformCredentials } from '../use-cases/platform-credentials.js'
 import { bindCommunityAccounts } from './community-account-services.js'
 import { createCommunitySessionIssuer } from '../inbound/community-session-issuer.js'
 import { createNativePluginServiceGateway, NATIVE_SERVICE_BODY_LIMIT, NATIVE_SERVICE_TIMEOUT_MS } from '../inbound/native-plugin-service-gateway.js'
@@ -134,6 +135,7 @@ export function createCommunityEntryHandlers(input: {
   execution: PlatformExecution
   connections: MemorySessionRegistry
   modelStore: PostgresSharedModelStore
+  credentials: PlatformCredentials
   platformSearch: PlatformSearchSettingsStore
   platformVoice: PlatformVoice
   testOnlyWebToolsBaseUrl: string | undefined
@@ -357,6 +359,7 @@ export function createCommunityEntryHandlers(input: {
     runtimeDependencies,
     suites,
     downloads,
+    credentials: input.credentials,
     platformSearch: new PlatformSearchSettings(accounts, platformSearch),
     platformVoice,
     mcp,

@@ -1,6 +1,7 @@
 import { executionCommandPath, executionProtectedOption, executionShortOption } from './execution-command-line.js'
 import { BusinessRuleError } from './business-error.js'
-import type { CommunityExecutionInput } from './admin-contract.js'
+import { invalidRequest, type SuiteCredentials, type SuiteCredentialUpdates } from './suite-catalog.js'
+import type { CommunityExecutionInput, CommunityExecutionView } from './admin-contract.js'
 import type { ExecutionConfiguration } from './platform-execution.js'
 
 const invalid = () => new BusinessRuleError('invalid', 'Check the execution commands and variables.', 'execution-config-invalid')
@@ -60,6 +61,11 @@ export function executionConfiguration(input: CommunityExecutionInput, previous?
     )
       throw invalid()
     const old = previous?.variables.find(value => value.name === row.name)
+    if (row.credentialId !== undefined) {
+      if (!row.secret || typeof row.credentialId !== 'string' || !row.credentialId.trim() || row.value) throw invalid()
+      return { name: row.name, secret: true, value: '', credentialId: row.credentialId }
+    }
+    if (old?.credentialId && row.secret && !row.value) return { ...old }
     // A saved secret cannot be made readable simply by changing its classification.
     if (old?.secret && !row.secret && (row.value === undefined || row.value === '')) throw invalid()
     return { name: row.name, secret: row.secret, value: row.secret && old?.secret && !row.value ? old.value : (row.value ?? old?.value ?? '') }
@@ -85,4 +91,39 @@ export function executionConfiguration(input: CommunityExecutionInput, previous?
     variables,
     ...(input.runtimeDependencies ? { runtimeDependencies: [...input.runtimeDependencies] } : {}),
   }
+}
+
+export const variableView = ({
+  name,
+  value,
+  secret,
+  credentialId,
+}: ExecutionConfiguration['variables'][number]): CommunityExecutionView['variables'][number] => ({
+  name,
+  secret,
+  configured: !!value,
+  ...(credentialId ? { credentialId } : {}),
+  ...(secret ? { last4: credentialId && Array.from(value).length <= 4 ? '' : Array.from(value).slice(-4).join('') } : { value }),
+})
+
+export function suiteVariable(name: string, choice: SuiteCredentials[string] | undefined, saved?: ExecutionConfiguration['variables'][number]) {
+  if (typeof choice === 'string') return { name, secret: true, value: choice }
+  const credentialId = choice?.credentialId ?? saved?.credentialId
+  return credentialId ? { name, secret: true, credentialId, value: '' } : { name, secret: true, value: saved?.value ?? '' }
+}
+
+export function suiteCredentialVariables(current: ExecutionConfiguration, credentials: SuiteCredentialUpdates) {
+  if (Object.keys(credentials).some(name => !current.variables.some(row => row.name === name))) throw invalidRequest()
+  return current.variables.map(row => {
+    const choice = credentials[row.name]
+    if (choice === null) {
+      if (!row.secret || !current.optionalVariables?.includes(row.name)) throw invalidRequest()
+      return { name: row.name, secret: true, value: '' }
+    }
+    return row.secret ? suiteVariable(row.name, choice, row) : row
+  })
+}
+
+export function snapshotVariable(row: ExecutionConfiguration['variables'][number]) {
+  return { name: row.name, secret: row.secret, hadValue: row.value !== '', ...(row.credentialId ? { credentialId: row.credentialId } : {}) }
 }

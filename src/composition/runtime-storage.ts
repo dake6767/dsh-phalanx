@@ -1,3 +1,4 @@
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import type { PlatformDatabase } from '../adapters/platform-database.js'
 import { PostgresRuntimeDependencyStore } from '../adapters/postgres-runtime-dependencies.js'
 import { PostgresExecutionConfigurations } from '../adapters/postgres-execution-configurations.js'
@@ -6,10 +7,10 @@ import { PostgresRuntimeReferences } from '../adapters/postgres-runtime-referenc
 import { PostgresUnitOfWork } from '../adapters/postgres-unit-of-work.js'
 import type { RuntimeDependencyStoragePort } from '../ports/runtime-dependencies.js'
 
-export function createRuntimeStorage(database: PlatformDatabase) {
+export function createRuntimeStorage(database: PlatformDatabase, rules = platformCredentialRules) {
   const rows = new PostgresRuntimeDependencyStore(database)
   const view = new PostgresRuntimeFacts(database)
-  const execution = new PostgresExecutionConfigurations(database)
+  const execution = new PostgresExecutionConfigurations(database, rules)
   const store: RuntimeDependencyStoragePort = {
     view,
     list: () => rows.list(),
@@ -29,7 +30,7 @@ export function createRuntimeStorage(database: PlatformDatabase) {
     },
     work: new PostgresUnitOfWork(database, {
       runtime: tx => new PostgresRuntimeDependencyStore(tx),
-      execution: tx => new PostgresExecutionConfigurations(tx),
+      execution: tx => new PostgresExecutionConfigurations(tx, rules),
       references: tx => new PostgresRuntimeReferences(tx),
     }),
   }

@@ -70,6 +70,7 @@ export interface CommunityMcpCatalogView {
   readonly galleryTags?: import('./suite-catalog-tags.js').CatalogGalleryTags
 }
 export interface CommunityMcpCatalogInput {
+  readonly credentialId?: string
   readonly version?: string
   readonly contentHash?: string
   readonly display?: Pick<CommunityMcpDisplay, 'name' | 'description'>
@@ -79,6 +80,7 @@ export interface CommunityMcpCatalogInput {
   readonly requestId: string
 }
 export interface CommunityMcpCatalogUpdateInput {
+  readonly credentialId?: string
   readonly contentHash?: string
   readonly name: string
   readonly version: string
@@ -95,6 +97,7 @@ export interface CommunityMcpCatalogUpdatePreview {
   readonly changes: readonly { readonly field: string; readonly before: string; readonly after: string }[]
 }
 export interface CommunityMcpSecretStatus {
+  readonly credentialId?: string
   readonly configured: boolean
   readonly last4: string
 }
@@ -128,8 +131,10 @@ export interface CommunityMcpSettings extends Omit<CommunityMcpService, 'run'> {
   readonly testStatus: 'untested' | 'passed' | 'failed'
 }
 export interface CommunityMcpInput extends CommunityMcpService {
+  readonly credentialId?: string
   readonly display?: Pick<CommunityMcpDisplay, 'name' | 'description'>
   readonly clearCredential?: boolean
+  readonly credentialIds?: Readonly<Record<string, string>>
   readonly removeCredentials?: readonly string[]
   /** Retain a protected argument from this service's current generation, independently of its new position. */
   readonly retainedArguments?: readonly { readonly index: number; readonly sourceIndex: number; readonly generation: number }[]

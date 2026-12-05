@@ -1,3 +1,4 @@
+import { sharedProviderConfigured } from '../domain/shared-models.js'
 import { enabledSharedModels, type SharedModelState, type SharedProvider } from '../domain/shared-models.js'
 import type { PlatformLocale } from '../domain/platform-language.js'
 import { join } from 'node:path'
@@ -144,7 +145,7 @@ export function managedProviderEntries(
   string,
   { displayName: string; api: string; apiKeyEnv: string; models: ReturnType<typeof publicSharedModels>; compat?: typeof deepseekCompletionsCompatibility }
 > {
-  const enabled = state.providers.filter(provider => provider.enabled && provider.apiKey.length > 0 && provider.models.some(model => model.enabled))
+  const enabled = state.providers.filter(provider => provider.enabled && sharedProviderConfigured(provider) && provider.models.some(model => model.enabled))
   // An enabled supplier without any enabled model leaves nothing selectable; keep the explanation route.
   if (enabled.length === 0)
     return {

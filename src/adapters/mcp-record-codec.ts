@@ -15,6 +15,7 @@ export function mapMcpProtectedValues(
   return {
     ...service,
     url: visit(scope, 'url', service.url, false),
+    ...(service.rotationMasks?.length ? { rotationMasks: service.rotationMasks.map((value, index) => visit(scope, 'rotationMasks/' + index, value)) } : {}),
     ...(service.protectedValues?.length
       ? { protectedValues: service.protectedValues.map((value, index) => visit(scope, 'protectedValues/' + index, value)) }
       : {}),
@@ -50,14 +51,17 @@ export function resetMcpStateSecrets(state: McpState, fields: readonly McpProtec
   const invalidate = (service: McpService, rootName: string, scope = 'current'): McpService => {
     if (service.generation >= Number.MAX_SAFE_INTEGER) throw Error('MCP generation is exhausted')
     const generation = service.generation + 1
-    const { dependencyPromotion, dependencyTarget, ...retained } = service
+    const { dependencyPromotion, dependencyTarget, credentialId, credentialIds, ...retained } = service
     void dependencyPromotion
     void dependencyTarget
     return {
       ...retained,
       generation,
       testStatus: 'untested',
-      ...(fields.some(field => field.service === rootName && field.scope === scope) ? { configurationRequired: true as const } : {}),
+      ...(credentialId || Object.keys(credentialIds ?? {}).length || fields.some(field => field.service === rootName && field.scope === scope)
+        ? { configurationRequired: true as const }
+        : {}),
+      rotationMasks: [],
       protectedValues: [],
       protectedCredentials: [],
       ...(service.catalogUpdate

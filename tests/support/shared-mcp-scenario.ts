@@ -107,7 +107,7 @@ if(m.method==='notifications/fixture-exit')process.exit(17);
 if(m.id===undefined)continue;
 if(m.method==='tools/call'&&m.params.name==='status'){send(m.id,{content:[{type:'text',text:JSON.stringify({pending:held?.params.arguments.mode??null,count})}]});continue}
 if(m.method==='tools/call'&&['hold','exit'].includes(m.params?.arguments?.mode)){count++;held=m;continue}
-const result=m.method==='initialize'?{protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}:m.method==='tools/list'?{tools:[{name:'search',inputSchema:{type:'object',properties:{mode:{type:'string'}}}},{name:'write',inputSchema:{type:'object'}},{name:'status',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:JSON.stringify({session,key:process.env.API_KEY,member:process.env.MEMBER_ONLY??null,workspace:existsSync('/dsh-phalanx/workspace'),writable})}]};
+const result=m.method==='initialize'?{protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}:m.method==='tools/list'?{tools:[{name:'search',inputSchema:{type:'object',properties:{mode:{type:'string'}}}},{name:'write',inputSchema:{type:'object'}},{name:'status',inputSchema:{type:'object'}}]}:{content:[{type:'text',text:JSON.stringify({session,key:process.env.API_KEY,revision:process.env.API_KEY===['fictional','rotated','key'].join('-')?'second':'first',historical:process.env.API_KEY===['fictional','rotated','key'].join('-')?['fictional','shared','secret'].join('-'):null,member:process.env.MEMBER_ONLY??null,workspace:existsSync('/dsh-phalanx/workspace'),writable})}]};
 process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n')}`
   const prepareCommand = `node -e 'if(process.env.API_KEY!==undefined)throw Error("Preparation received a runtime credential");require("fs").writeFileSync("server.mjs",Buffer.from("${Buffer.from(fixture).toString('base64')}","base64"));require("fs").writeFileSync("private-key","private-artifact-fixture")'`
   const input = {
@@ -170,7 +170,10 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n')}`
       const session = await rpc.remoteRpc<{ sessionId: string }>(origin, cookie, 'session/create', { request: { cwd: '/dsh-phalanx/workspace' } })
       members.push({ name, cookie, ...account, sessionId: session.sessionId })
     }
-    expect((await post('mcp', { action: 'save', service: input })).status).toBe(200)
+    const managedKey =
+      scenario === 'management' ? await (await post('credentials', { name: 'Shared runtime fixture', secret: input.credential })).json() : undefined
+    const service = managedKey ? { ...input, credential: '', credentialId: managedKey.id } : input
+    expect((await post('mcp', { action: 'save', service })).status).toBe(200)
     const library = async () => (await (await fetch(origin + '/admin/api/mcp', { headers: { cookie: admin } })).json()) as CommunityMcpSettings[]
     const prepared = async () => {
       await expect
@@ -475,10 +478,21 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n')}`
     }
     const configured = (await library())[0]!
     expect(configured.run).not.toHaveProperty('prepareCommand')
-    expect((await post('mcp', { action: 'save', service: { ...mcpWriteInput(configured), credential: 'fictional-rotated-key' } })).status).toBe(200)
+    const instances = () =>
+      execFileText('podman', ['ps', '--filter', `label=dsh-phalanx.community-root=${owner}`, '--filter', 'label=dsh-phalanx.user', '--format', '{{.ID}}'])
+    const memberIds = async () => (await instances()).split('\n').filter(Boolean).sort()
+    const membersBeforeRotation = await memberIds()
+    if (managedKey) {
+      expect(configured.credential.credentialId).toBe(managedKey.id)
+      expect((await post('credentials/' + managedKey.id, { action: 'rotate', revision: managedKey.revision, secret: 'fictional-rotated-key' })).ok).toBe(true)
+    } else expect((await post('mcp', { action: 'save', service: { ...mcpWriteInput(configured), credential: 'fictional-rotated-key' } })).status).toBe(200)
     expect((await carriers()).some(id => before.includes(id))).toBe(false)
     await prepared()
-    await prompt(members[0]!, 'CALL_ROTATED')
+    const rotated = await prompt(members[0]!, 'CALL_ROTATED')
+    expect(rotated.text).toContain('second')
+    expect(rotated.text).not.toContain('fictional-rotated-key')
+    if (managedKey) expect(rotated.text).not.toContain('fictional-shared-secret')
+    expect(await memberIds()).toEqual(membersBeforeRotation)
     expect((await post('groups/' + members[0]!.groupId + '/mcp', { names: [] })).status).toBe(200)
     expect(await carriers()).toHaveLength(0)
     expect((await send('alice', { jsonrpc: '2.0', id: 99, method: 'tools/list' }, sessions[0])).status).toBe(403)

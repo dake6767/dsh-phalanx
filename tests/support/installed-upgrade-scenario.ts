@@ -1,3 +1,5 @@
+import { installedUpgradeSteps } from './installed-upgrade-steps.js'
+import { assertRestoredCredentials, assertRetainedCredentials, bindUpgradedSearch, seedRetainedCredentials } from './installed-retained-credentials.js'
 import { cleanupOwned } from '../fixtures/owned-cleanup.js'
 import { installedMigrationRecovery, type InstalledExternalUpgradeDatabase } from './installed-migration-recovery.js'
 import { installedUpgradeObserver, type InstalledObserverIdentity } from './installed-upgrade-observer.js'
@@ -97,6 +99,7 @@ export async function runInstalledUpgrade({
   const scope = formalUpgradeScope(await readdir('releases/acceptance'), targetVersion, source)
   if (!scope.upgrade || scope.previous === undefined) throw Error(`Version ${targetVersion} has no formal previous release to upgrade from`)
   const baselineVersion = scope.previous
+  const credentialUpgrade = baselineVersion === '0.1.47' && targetVersion === '0.1.48'
   const baselineUsesSpaceStorage = compareVersions(baselineVersion, '0.1.34') >= 0
   const externalMcpCatalog = compareVersions(targetVersion, '0.1.37') >= 0
   const catalogInput = process.env.DSH_PHALANX_UPGRADE_SIGNED_CATALOG
@@ -130,36 +133,15 @@ export async function runInstalledUpgrade({
       retainedCatalogSha256,
       ...(signedCatalog ? { upgradeCatalogTag: signedCatalog.tag, upgradeCatalogSha256: signedCatalog.sha256 } : {}),
     },
-    [
-      'release-source',
-      'fixture',
-      'baseline',
-      'deployment-inputs',
-      'configure',
-      ...(signedCatalog ? ['legacy-mcp-import'] : []),
-      'retained-catalog',
-      'retained-plugin-library',
-      'retained-plugin-access',
-      'retained-paused-data',
-      'retained-state',
-      'before',
-      'original-download-sources',
-      'previous-updater-check',
-      ...(bootstrapRequired ? ['updater-bootstrap', 'updater-check'] : []),
-      ...(databaseRollback ? ['observer-start', 'migration-recovery'] : []),
-      ...(executorJournalTransition ? ['large-backup-inventory'] : []),
-      'capacity',
-      'image-transition',
-      'browser-session',
-      'upgrade',
-      'enter',
-      ...(executorJournalTransition ? ['legacy-plugin-after'] : []),
-      'after',
-      ...(signedCatalog ? ['external-mcp-catalog'] : []),
-      ...(realReply ? ['real-reply'] : []),
-      ...(combination ? ['instance-combination'] : []),
-      ...(databaseRollback ? ['observer-finish'] : []),
-    ],
+    installedUpgradeSteps({
+      signedCatalog: Boolean(signedCatalog),
+      credentialUpgrade,
+      bootstrapRequired,
+      databaseRollback,
+      executorJournalTransition,
+      realReply: Boolean(realReply),
+      combination,
+    }),
     process.env.DSH_PHALANX_ACCEPTANCE_RESUME,
   )
   const release = await installedReleaseFixture(releaseBundle, candidate, tag, progress.saved<{ port: number }>('release-source')?.port)
@@ -260,6 +242,7 @@ export async function runInstalledUpgrade({
     })
     const { memberEntry, groupId, memberStorageKey } = await progress.step('configure', () =>
       configureRetainedUpgrade(baselineUsesSpaceStorage, {
+        checkInlineSkill: credentialUpgrade,
         instances,
         upstream,
         admin,
@@ -273,7 +256,10 @@ export async function runInstalledUpgrade({
       }),
     )
     // Resume after baseline setup by restoring authentication without replaying fixture writes.
-    if (['legacy-mcp-import', 'updater-check', 'observer-start', 'migration-recovery', 'external-mcp-catalog'].includes(progress.report().resumeFrom ?? ''))
+    if (
+      progress.report().resumeFrom?.startsWith('credential-') ||
+      ['legacy-mcp-import', 'updater-check', 'observer-start', 'migration-recovery', 'external-mcp-catalog'].includes(progress.report().resumeFrom ?? '')
+    )
       await signInRetainedUpgrade(admin, member, origin, memberEntry)
     const retainedApi = { get, post, origin, admin, member, groupId }
     if (signedCatalog) await progress.step('legacy-mcp-import', () => seedRetainedMcpCatalog(retainedApi))
@@ -285,10 +271,12 @@ export async function runInstalledUpgrade({
       await seedRetainedPluginLibrary(retainedApi)
       return { uploaded: true }
     })
+    if (credentialUpgrade) await progress.step('credential-seed', () => seedRetainedCredentials(retainedApi, upstream))
     await progress.step('retained-plugin-access', async () => {
       await publishRetainedPlugins(retainedApi)
       return { managedAndNativeConfigured: true }
     })
+    if (credentialUpgrade) await progress.step('credential-baseline', () => assertRetainedCredentials(retainedApi, remote, 28))
     const beforePaused = await progress.step('retained-paused-data', () => seedPausedUpgradeState({ ...retainedApi, remote, expertReplies }))
     const {
       beforeAccounts,
@@ -469,6 +457,7 @@ export async function runInstalledUpgrade({
       )
       expectedPid = recovered.pid
     }
+    const retainedModels = credentialUpgrade ? await assertRestoredCredentials(retainedApi, remote, progress, call, beforeUsage.models) : beforeUsage.models
     if (executorJournalTransition) await progress.step('large-backup-inventory', () => seedLargeUpgradeInventory(remote))
     insufficient = await progress.step('capacity', () =>
       assertUpgradeCapacity(remote, `sudo bash ${installer} --version ${tag} --bundle-dir ${bundle} --upgrade prepare --output json`, pidCommand, expectedPid),
@@ -691,7 +680,7 @@ export async function runInstalledUpgrade({
         beforeSelection,
         beforeGrants,
         history,
-        beforeUsage,
+        beforeUsage: { ...beforeUsage, models: retainedModels },
         beforeLimits,
         beforeUsageSettings,
         post,
@@ -703,6 +692,10 @@ export async function runInstalledUpgrade({
         upstreamState,
       }),
     )
+    if (credentialUpgrade) {
+      await progress.step('credential-after', () => assertRetainedCredentials(retainedApi, remote, 29))
+      await progress.step('credential-binding', () => bindUpgradedSearch(retainedApi, remote))
+    }
     if (signedCatalog) await progress.step('external-mcp-catalog', () => assertRetainedMcpCatalog(retainedApi, serveCatalog, signedCatalog))
     if (realReply)
       await progress.step('real-reply', async () => {

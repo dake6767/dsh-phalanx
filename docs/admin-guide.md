@@ -31,6 +31,10 @@ In **Platform voice input**, select **Standard (INT8)** or **High precision (FP3
 
 ## Platform credentials and member credentials
 
+Open **Platform credentials** to create a named secret. Search by name or note. The list shows the number of references. Values longer than four characters show a four-character suffix. Shorter values and four-character values are fully masked. Open a credential to see each consumer and slot, including MCP update candidates. To delete a credential, first replace or clear every listed binding.
+
+In shared models, platform web search, plugin upstreams, MCP services and delegated skill execution, select an existing credential or create one in the picker. You can also enter a value inline. Upgrading preserves existing inline values. Rotating a named credential changes subsequent uses across its bindings. Review the affected slots before confirming. If a search or image-generation binding rejects the replacement format, every binding keeps the previous value.
+
 Enter provider and plugin service keys in their administrator settings. PostgreSQL stores these platform credentials encrypted. In place of a saved plugin upstream key, management responses expose the configured state and the last four characters. Other secret fields may show only a configured state. See [key backup and recovery](operations.md#master-key-backup) for the matching key and database.
 
 Adapted native plugins receive a scoped platform service token. The platform gateway checks its scope and authorization, then attaches the real upstream credential to the provider request. A plugin setting named `apiKey` may hold the platform token. Members with access to their own plugin settings can read that token. Manage the grant and the upstream in [Plugin and MCP access](plugin-access.md). Personal keys that members enter into plugins belong to the plugin's storage. The platform does not automatically encrypt them in its PostgreSQL database.

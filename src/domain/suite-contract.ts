@@ -82,7 +82,13 @@ export interface CommunitySuiteCatalogEntryView {
 }
 export interface CommunitySuiteInstallView {
   readonly contentHash?: string
-  readonly execution?: { readonly enabled: boolean; readonly variables?: readonly string[]; readonly configuredVariables: readonly string[] }
+  readonly execution?: {
+    readonly enabled: boolean
+    readonly variables?: readonly string[]
+    readonly optionalVariables?: readonly string[]
+    readonly configuredVariables: readonly string[]
+    readonly credentialIds?: Readonly<Record<string, string>>
+  }
   readonly category?: 'suite' | 'plugin' | 'dependency'
   readonly id: string
   readonly version: string

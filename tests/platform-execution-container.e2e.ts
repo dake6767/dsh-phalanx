@@ -30,6 +30,7 @@ it.skipIf(!runtimeSettings.containerImage)(
     const root = await mkdtemp(join(tmpdir(), 'platform-execution-')),
       secret = randomUUID(),
       secretId = randomUUID(),
+      rotatedSecret = randomUUID(),
       runtime = runtimeSection(root, 'https://example.test', runtimeSettings)
     const overlay = join(root, 'shell-observer.json')
     await writeFile(overlay, JSON.stringify([{ insert: [{ id: 'execution-observer', name: '/dsh-phalanx/home/observer.mjs' }] }]))
@@ -88,7 +89,7 @@ it.skipIf(!runtimeSettings.containerImage)(
       }
       const group = (await api('groups')).find((row: { isDefault: boolean }) => row.isDefault)
       const member = await api('accounts', { username: 'member', email: '', password: 'password', groupId: group.id })
-      const script = `#!/usr/bin/env node\nconst fs=require('node:fs');const chunks=[];process.stdin.on('data',c=>chunks.push(c));process.stdin.on('end',()=>{fs.writeFileSync('owned-result.txt','created');process.stdout.write(JSON.stringify({credential:!!process.env.NEWS_KEY,secondCredential:!!process.env.MPS_SECRET_ID,memberEnvironment:process.env.MEMBER_PRIVATE ?? null,argv:process.argv.slice(2)})+'\\n');process.stdout.write(Buffer.concat(chunks));process.stderr.write('fixture-stderr');process.exitCode=7});\n`
+      const script = `#!/usr/bin/env node\nif (process.argv[2]==='rotation-probe') {console.log(require('node:crypto').createHash('sha256').update(process.env.NEWS_KEY || '').digest('hex')=== '${createHash('sha256').update(rotatedSecret).digest('hex')}' ? 'ROTATED' : 'ORIGINAL');process.exit(0)};const fs=require('node:fs');const chunks=[];process.stdin.on('data',c=>chunks.push(c));process.stdin.on('end',()=>{fs.writeFileSync('owned-result.txt','created');process.stdout.write(JSON.stringify({credential:!!process.env.NEWS_KEY,secondCredential:!!process.env.MPS_SECRET_ID,memberEnvironment:process.env.MEMBER_PRIVATE ?? null,argv:process.argv.slice(2)})+'\\n');process.stdout.write(Buffer.concat(chunks));process.stderr.write('fixture-stderr');process.exitCode=7});\n`
       const pythonSource = `#!/usr/bin/env python3
 import os,sys,subprocess
 from pathlib import Path
@@ -129,6 +130,7 @@ sys.exit(7)
       const grantPath = `groups/${group.id}/skills`,
         grant = await api(grantPath)
       await api(grantPath, { action: 'save', names: ['news'], revision: grant.revision, confirmed: true })
+      const platformKey = await api('credentials', { name: 'News provider', secret })
       const configuration = {
         enabled: true,
         commands: [
@@ -140,7 +142,7 @@ sys.exit(7)
           { command: 'scripts/hold.js', blocked: [] },
         ],
         variables: [
-          { name: 'NEWS_KEY', value: secret, secret: true },
+          { name: 'NEWS_KEY', credentialId: platformKey.id, secret: true },
           { name: 'MPS_SECRET_ID', value: secretId, secret: true },
         ],
       }
@@ -326,6 +328,17 @@ sys.exit(7)
       const adminGrantPath = `groups/${adminGroup.id}/skills`,
         adminGrant = await api(adminGrantPath)
       await api(adminGrantPath, { action: 'save', names: ['news'], revision: adminGrant.revision, confirmed: true })
+      const trialProbe = () => api('execution/trial', { owner: 'skill:news', line: 'news-cli rotation-probe' })
+      expect((await trialProbe()).stdout.trim()).toBe('ORIGINAL')
+      await api('credentials/' + platformKey.id, { action: 'rotate', revision: platformKey.revision, secret: rotatedSecret })
+      expect((await trialProbe()).stdout.trim()).toBe('ROTATED')
+      const rotatedRun = await observe({
+        operation: 'tool',
+        sessionId,
+        name: 'bash',
+        args: { description: 'Verify rotated credential', command: 'news-cli rotation-probe', timeoutMs: 10000 },
+      })
+      expect(rotatedRun.value.stdout.text.trim()).toBe('ROTATED')
       const trial = await api('execution/trial', { owner: 'skill:news', line: 'news-cli trial' })
       expect(trial.exitCode, trial.stderr).toBe(7)
       expect(await readFile(join(await memberSpacePath(root, 'admin'), 'workspace/owned-result.txt'), 'utf8')).toBe('created')
@@ -348,7 +361,7 @@ sys.exit(7)
       const updated = await api('skills/execution?name=news')
       expect(updated.commands).toEqual(configuration.commands)
       expect(updated.variables).toEqual([
-        { name: 'NEWS_KEY', secret: true, configured: true, last4: secret.slice(-4) },
+        { name: 'NEWS_KEY', secret: true, configured: true, last4: rotatedSecret.slice(-4), credentialId: platformKey.id },
         { name: 'MPS_SECRET_ID', secret: true, configured: true, last4: secretId.slice(-4) },
       ])
       expect(updated.unavailableCommands).toEqual(['scripts/news.js', 'scripts/news.py', 'cloud-news', './query.sh', 'scripts/hold.js'])

@@ -1,3 +1,4 @@
+import { validSearchCredential } from '../domain/platform-credential.js'
 import { BusinessRuleError } from '../domain/business-error.js'
 import { CommunityAuthenticationError, type CommunityAccountActor } from '../domain/community-account.js'
 import type { CommunityAccountReaderPort } from '../ports/community-accounts.js'
@@ -18,12 +19,19 @@ export class PlatformSearchSettings {
     await this.assertAdmin(actor)
     const invalid = () => new BusinessRuleError('invalid', 'Check the platform search settings and try again.', 'platform-search-settings-invalid')
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid()
-    const { action, revision, enabled, apiKey } = input as Record<string, unknown>
+    const { action, revision, enabled, apiKey, credentialId } = input as Record<string, unknown>
     if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw invalid()
-    if (action === 'clear' && enabled === undefined && apiKey === undefined) return await this.store.save({ action, revision })
+    if (action === 'clear' && enabled === undefined && apiKey === undefined && credentialId === undefined) return await this.store.save({ action, revision })
     if (action !== 'save' || typeof enabled !== 'boolean') throw invalid()
-    if (apiKey !== undefined && (typeof apiKey !== 'string' || !/^[\x21-\x7e]{1,2048}$/u.test(apiKey))) throw invalid()
-    return await this.store.save({ action, revision, enabled, ...(apiKey === undefined ? {} : { apiKey }) })
+    if (apiKey !== undefined && (typeof apiKey !== 'string' || !validSearchCredential(apiKey))) throw invalid()
+    if (credentialId !== undefined && (typeof credentialId !== 'string' || !credentialId || apiKey !== undefined)) throw invalid()
+    return await this.store.save({
+      action,
+      revision,
+      enabled,
+      ...(credentialId === undefined ? {} : { credentialId }),
+      ...(apiKey === undefined ? {} : { apiKey }),
+    })
   }
 
   private async assertAdmin(actor: CommunityAccountActor) {

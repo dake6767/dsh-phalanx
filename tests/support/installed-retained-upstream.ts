@@ -22,6 +22,11 @@ export async function createRetainedUpgradeUpstream(input: {
       response.end(catalogBytes)
       return
     }
+    if (request.method === 'GET' && request.url === '/retained-plugin/check') {
+      response.writeHead(request.headers.authorization === 'Bearer fictional-upgrade-plugin-key' ? 200 : 401)
+      response.end('fixture')
+      return
+    }
     if (request.method !== 'POST') {
       response.writeHead(405)
       response.end()
@@ -49,6 +54,11 @@ export async function createRetainedUpgradeUpstream(input: {
             ? { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] }
             : { content: [{ type: 'text', text: 'MANUAL_MCP_PRESERVED' }] }
       response.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+      return
+    }
+    if (request.headers['x-api-key'] !== 'fictional-model-key') {
+      response.writeHead(401)
+      response.end()
       return
     }
     const marker = latestHumanText(body)

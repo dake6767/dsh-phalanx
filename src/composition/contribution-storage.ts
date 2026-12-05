@@ -1,3 +1,4 @@
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import { PostgresContributionSubmission } from '../adapters/postgres-contribution-submission.js'
 import { PostgresContributionSkillImpact } from '../adapters/postgres-contribution-skill-impact.js'
 import { PostgresPluginLibraryStore } from '../adapters/postgres-plugin-library.js'
@@ -20,15 +21,15 @@ import { PostgresExpertReferences } from '../adapters/postgres-expert-references
 import type { ContributionRepositories } from '../ports/contribution-unit-of-work.js'
 
 /** All adoption repositories share their caller's one SQL transaction. */
-export function createContributionStorage(database: PlatformDatabase) {
+export function createContributionStorage(database: PlatformDatabase, rules = platformCredentialRules) {
   const work = new PostgresUnitOfWork<ContributionRepositories>(database, {
     submission: tx => new PostgresContributionSubmission(tx),
     skillImpact: tx => new PostgresContributionSkillImpact(tx),
     plugins: tx => new PostgresPluginLibraryStore(tx),
     pluginGrants: tx => new PostgresPluginGrants(tx),
     pluginSelections: tx => new PostgresPluginSelections(tx),
-    pluginAccess: tx => new PostgresPluginAccessStore(tx),
-    pluginUpstreams: tx => new PostgresPluginUpstreams(tx),
+    pluginAccess: tx => new PostgresPluginAccessStore(tx, rules),
+    pluginUpstreams: tx => new PostgresPluginUpstreams(tx, rules),
     accounts: tx => new PostgresContributionActors(tx),
     contributions: tx => new PostgresContributionRows(tx),
     library: tx => new PostgresSkillLibraryStore(tx),
@@ -39,7 +40,7 @@ export function createContributionStorage(database: PlatformDatabase) {
     }),
     grants: tx => new PostgresSkillAssignments(tx, 'skills', 'grants'),
     selections: tx => new PostgresSkillAssignments(tx, 'skills', 'selections'),
-    execution: tx => new PostgresExecutionConfigurations(tx),
+    execution: tx => new PostgresExecutionConfigurations(tx, rules),
     runtime: tx => new PostgresRuntimeDependencyStore(tx),
     expertReferences: tx => new PostgresExpertReferences(tx),
   })

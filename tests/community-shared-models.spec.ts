@@ -199,3 +199,37 @@ it('stores the three supported supplier protocols and rejects any other protocol
   })
   expect(((await (await get()).json()) as { providers: unknown[] }).providers).toHaveLength(3)
 })
+
+it('binds a shared provider to a platform credential, refreshes its key on rotation and unbinds on replacement', async () => {
+  const origin = await start()
+  const cookie = await signIn(origin)
+  const headers = { cookie, origin, 'content-type': 'application/json' }
+  const post = (path: string, body: unknown) => fetch(origin + '/admin/api/' + path, { method: 'POST', headers, body: JSON.stringify(body) })
+  const credential = await (await post('credentials', { name: 'Model key', secret: 'model-fixture-before' })).json()
+  const credentialPath = 'credentials/' + credential.id
+  const input = {
+    name: 'Bound provider',
+    apiFormat: 'openai-completions',
+    baseUrl: 'https://model.example.test',
+    enabled: true,
+    models: [{ name: 'chat', enabled: true }],
+  }
+  const save = (revision: number, provider: unknown) => post('models', { action: 'save-provider', revision, provider })
+  const bound = await save(0, { ...input, credentialId: credential.id })
+  expect(bound.status).toBe(200)
+  const {
+    providers: [provider],
+  } = await bound.json()
+  expect(provider).toMatchObject({ credentialId: credential.id, apiKey: { configured: true, last4: 'fore' } })
+  expect((await save(1, { ...input, id: provider.id, credentialId: credential.id, apiKey: 'inline-too' })).status).toBe(400)
+  const detail = () => fetch(origin + '/admin/api/' + credentialPath, { headers }).then(response => response.json())
+  expect((await detail()).references).toEqual([{ ownerKind: 'shared-model', ownerKey: provider.id, ownerName: 'Bound provider', slotKey: 'apiKey' }])
+  expect((await post(credentialPath, { action: 'delete', revision: 1 })).status).toBe(409)
+  expect((await post(credentialPath, { action: 'rotate', revision: 1, secret: '新值' })).status).toBe(400)
+  expect((await post(credentialPath, { action: 'rotate', revision: 1, secret: 'model-fixture-after' })).status).toBe(200)
+  const view = await (await fetch(origin + '/admin/api/models', { headers })).json()
+  expect(view.providers[0]).toMatchObject({ credentialId: credential.id, apiKey: { last4: 'fter' } })
+  expect((await save(view.revision, { ...input, id: provider.id, models: provider.models, apiKey: 'inline-replacement' })).status).toBe(200)
+  expect((await detail()).references).toEqual([])
+  expect((await post(credentialPath, { action: 'delete', revision: 2 })).status).toBe(200)
+})

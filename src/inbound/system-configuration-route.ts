@@ -1,3 +1,4 @@
+import type { PlatformCredentials } from '../use-cases/platform-credentials.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { CommunityAccountActor } from '../domain/community-account.js'
 import type { CommunitySystemStatus } from '../use-cases/community-system-status.js'
@@ -14,12 +15,28 @@ export async function systemConfigurationRoute(
   caller: CommunityAccountActor,
   services: {
     readonly downloads?: DownloadSources
+    readonly credentials: PlatformCredentials
     readonly platformSearch: PlatformSearchSettings
     readonly platformVoice: PlatformVoice
     readonly systemStatus?: CommunitySystemStatus
   },
   origin: URL,
 ): Promise<boolean> {
+  const credentialPath = /^\/admin\/api\/credentials(?:\/([a-zA-Z0-9-]+))?$/u.exec(url.pathname)
+  if (credentialPath) {
+    const id = credentialPath[1]
+    if (request.method === 'GET') {
+      sendCommunityJson(response, 200, id ? await services.credentials.get(caller, id) : await services.credentials.list(caller))
+    } else if (request.method === 'POST') {
+      assertCommunityOrigin(request, origin)
+      // Allow JSON escaping for an 8 KiB value, plus the bounded name and notes.
+      const input = await readCommunityJson(request, 64 * 1024)
+      sendCommunityJson(response, id ? 200 : 201, id ? await services.credentials.change(caller, id, input) : await services.credentials.create(caller, input))
+    } else {
+      sendCommunityJson(response, 405, { error: 'Method Not Allowed', code: 'method-not-allowed' })
+    }
+    return true
+  }
   if (url.pathname === '/admin/api/download-sources' && services.downloads) {
     if (request.method === 'GET') {
       sendCommunityJson(response, 200, await services.downloads.view(caller))

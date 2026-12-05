@@ -7,7 +7,7 @@ import { upstreamInput } from './plugin-upstream.js'
 import { pluginAccessConfiguration, pluginAccessReferences, type PluginEntryConfig } from './plugin-access.js'
 
 export interface PluginContributionDeclaration {
-  readonly upstreams: readonly (Omit<CommunityPluginUpstreamInput, 'credential'> & { readonly directReason?: string })[]
+  readonly upstreams: readonly (Omit<CommunityPluginUpstreamInput, 'credential' | 'credentialId'> & { readonly directReason?: string })[]
   readonly environment: readonly {
     readonly name: string
     readonly secret: boolean

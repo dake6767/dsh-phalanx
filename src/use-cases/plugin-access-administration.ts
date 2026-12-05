@@ -1,3 +1,4 @@
+import { usesSharedPluginCredential } from '../domain/plugin-upstream.js'
 import { configureServiceBackend, installedServiceConflict, installedServiceView } from '../domain/installed-services.js'
 import { suiteInstallOrigin } from '../domain/suite-install.js'
 import type { CommunityPluginAccessInput, CommunityPluginAccessView } from '../domain/admin-contract.js'
@@ -20,7 +21,7 @@ export class PluginAccessAdministration implements PluginUpstreamReferencesPort 
     private readonly accounts: Pick<CommunityAccountStorePort, 'get'>,
     private readonly library: Pick<PluginLibraryStorePort, 'list'>,
     private readonly store: PluginAccessStorePort,
-    private readonly upstreams: Pick<PluginUpstreamsPort, 'list'>,
+    private readonly upstreams: Pick<PluginUpstreamsPort, 'list' | 'linkedCredentials'>,
     private readonly syntax: PluginAccessSyntaxPort,
     private readonly jsonSettings?: PluginJsonSettingsSummaryPort,
   ) {}
@@ -46,7 +47,7 @@ export class PluginAccessAdministration implements PluginUpstreamReferencesPort 
   }
   private async catalogServices(actor: CommunityAccountActor, packageName: string) {
     await this.assertAdmin(actor, packageName)
-    const current = await this.store.installedServices?.(packageName)
+    const current = await this.store.installedServices?.(packageName, 'configuration')
     const plugin = (await this.library.list()).find(row => row.packageName === packageName && !row.removing)
     const origin = plugin?.suiteOrigin ?? null
     if (
@@ -67,11 +68,14 @@ export class PluginAccessAdministration implements PluginUpstreamReferencesPort 
   }
   async summary(packageName: string) {
     const settings = await this.store.get(packageName),
-      entryIds = settings ? await this.entryIds(packageName) : []
+      entryIds = settings ? await this.entryIds(packageName) : [],
+      linkedCredentials = (await this.upstreams.linkedCredentials?.(packageName)) ?? []
     return {
       accessConfigured: !!settings,
+      ...((await this.store.installedServiceOwner?.(packageName)) ? { hasInstalledServices: true as const } : {}),
       invalidAccessEntries: Object.keys(settings?.entries ?? {}).filter(id => !entryIds.includes(id)),
-      hasPlatformCredential: (await this.upstreams.list(packageName)).some(row => row.credential.length > 0),
+      hasPlatformCredential: !!linkedCredentials.length || usesSharedPluginCredential(await this.upstreams.list(packageName)),
+      ...(linkedCredentials.length ? { linkedCredentials } : {}),
     }
   }
   async save(actor: CommunityAccountActor, packageName: string, input: CommunityPluginAccessInput): Promise<CommunityPluginAccessView> {

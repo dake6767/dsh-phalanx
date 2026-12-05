@@ -1,3 +1,4 @@
+import CommunityCredentialPicker, { type CredentialSelection } from './CommunityCredentialPicker'
 import { useCatalogFilters } from './CommunityCatalogFilters'
 import { McpDisplayFields } from './CommunityMcpFields'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -165,6 +166,7 @@ function CatalogImport({
     id = useId()
   const [name, setName] = useState(`p-${entry.id}`),
     [credential, setCredential] = useState(''),
+    [source, setSource] = useState<CredentialSelection>({ mode: 'inline' }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>()
   const [display, setDisplay] = useState<CommunityMcpCatalogInput['display']>()
@@ -185,14 +187,15 @@ function CatalogImport({
             label: imports === undefined && entry.imported ? t('{count} imported services', { count: entry.imported }) : t('Not installed'),
           } as const)
   const submit = async () => {
-    if (pending.current || (credentialRequired && !credential.trim())) return
+    if (pending.current || (source.mode === 'reference' ? !source.id : credentialRequired && !credential.trim())) return
     pending.current = true
     setBusy(true)
     setError(undefined)
     try {
       const rows = await importCommunityMcp({
         name,
-        credential,
+        credential: source.mode === 'inline' ? credential : '',
+        ...(source.mode === 'reference' ? { credentialId: source.id } : {}),
         presetId: entry.id,
         requestId,
         ...(entry.contentHash ? { version: entry.version, contentHash: entry.contentHash } : {}),
@@ -219,7 +222,7 @@ function CatalogImport({
           <Button variant="tertiary" isDisabled={busy} onPress={onClose}>
             {t('Cancel')}
           </Button>
-          <Button type="submit" form={id} isDisabled={busy || (credentialRequired && !credential.trim())}>
+          <Button type="submit" form={id} isDisabled={busy || (source.mode === 'reference' ? !source.id : credentialRequired && !credential.trim())}>
             {t('Import MCP service')}
           </Button>
         </>
@@ -291,16 +294,26 @@ function CatalogImport({
           <h3>{t(locationKey(entry.location))}</h3>
           <p className="section-note">{t('Connection settings are maintained by the platform.')}</p>
           {entry.credentialLabel ? (
-            <CommunityField
-              label={entry.credentialLabel[locale]}
-              value={credential}
-              onChange={setCredential}
-              type="password"
-              autoComplete="new-password"
-              required={credentialRequired}
-              description={entry.credentialOptional ? t('You can import without a credential and add one later in Access settings.') : undefined}
+            <CommunityCredentialPicker
               disabled={busy}
-            />
+              allowNone={Boolean(entry.credentialOptional)}
+              selection={source}
+              onChange={next => {
+                setSource(next)
+                setCredential('')
+              }}
+            >
+              <CommunityField
+                label={entry.credentialLabel[locale]}
+                value={credential}
+                onChange={setCredential}
+                type="password"
+                autoComplete="new-password"
+                required={credentialRequired}
+                description={entry.credentialOptional ? t('You can import without a credential and add one later in Access settings.') : undefined}
+                disabled={busy}
+              />
+            </CommunityCredentialPicker>
           ) : (
             <p className="mcp-section-note">{t('No credential required')}</p>
           )}

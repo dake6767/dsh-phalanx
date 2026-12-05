@@ -1,5 +1,5 @@
-import type { SignedInAccountView } from '../../src/domain/admin-contract'
-import type { CommunitySystemStatusView } from '../../src/domain/admin-contract'
+import type { SuiteCredentialUpdates } from '../../src/domain/suite-catalog'
+import type { SignedInAccountView, CommunitySystemStatusView } from '../../src/domain/admin-contract'
 import type {
   CommunityInstanceResourceAction,
   CommunityInstanceResourceApplication,
@@ -474,7 +474,7 @@ export function detachCommunitySuiteEntry(
 }
 export function saveCommunitySuiteCredentials(
   id: string,
-  credentials: Readonly<Record<string, string>>,
+  credentials: SuiteCredentialUpdates,
   expected: NonNullable<import('../../src/domain/suite-catalog').SuiteInstallRequest['preview']>,
 ): Promise<import('../../src/domain/admin-contract').CommunitySuiteCatalogView> {
   return request('/admin/api/suites', {

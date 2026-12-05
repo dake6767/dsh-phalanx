@@ -1,3 +1,5 @@
+import type { SuiteCredentials } from '../../src/domain/suite-catalog'
+import CommunitySkillCredentialField from './CommunitySkillCredentialField'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Checkbox } from '@heroui/react/checkbox'
 import { Chip } from '@heroui/react/chip'
@@ -9,7 +11,6 @@ import type {
   CommunitySuiteInstallView,
 } from '../../src/domain/admin-contract'
 import { communityGroups, communitySuiteInstallPreview, installCommunitySuite, CommunityApiRequestError } from './community-api'
-import CommunityField from './CommunityField'
 import CommunityDialog from './CommunityDialog'
 import CommunityGrantList from './CommunityGrantList'
 import { communityGroupLabel } from './community-group-label'
@@ -53,9 +54,9 @@ export default function CommunitySuiteInstallDialog({
   const [groups, setGroups] = useState<readonly CommunityGroupView[]>()
   const [granted, setGranted] = useState<readonly string[]>([])
   const [publish, setPublish] = useState(false)
-  const [credentials, setCredentials] = useState<Readonly<Record<string, string>>>({})
+  const [credentials, setCredentials] = useState<SuiteCredentials>({})
   const [imageDrafts, setImageDrafts] = useState<CatalogImageDrafts>({})
-  const [serviceDrafts, setServiceDrafts] = useState<Record<string, Record<string, string>>>({})
+  const [serviceDrafts, setServiceDrafts] = useState<Record<string, SuiteCredentials>>({})
   const [serviceChoices, setServiceChoices] = useState<Record<string, string>>({})
   const [setup, setSetup] = useState<Readonly<ReturnType<typeof catalogServiceActions>>>([])
   const [setupErrors, setSetupErrors] = useState<readonly { task: (typeof setup)[number]; error: unknown }[]>([])
@@ -158,6 +159,9 @@ export default function CommunitySuiteInstallDialog({
     }
     if (!busy && installation?.status === 'installed' && setup.length && !setupErrors.length && !setupBusy) void runSetup(setup)
   }, [busy, installation?.status, setup, setupBusy, setupErrors.length])
+  const publicationError = setupErrors.find(
+    ({ error }) => error instanceof CommunityApiRequestError && error.code === 'plugin-publication-credential-confirmation',
+  )?.error
   const ordinaryGroups = groups?.filter(group => group.kind !== 'admin') ?? []
   const preview = loaded?.contentHash === entry.contentHash && loaded?.version === entry.version ? loaded : undefined
   const previewChanged = loaded !== undefined && preview === undefined
@@ -313,10 +317,7 @@ export default function CommunitySuiteInstallDialog({
                   variant="secondary"
                   isDisabled={blocked || installedDraft}
                   onPress={() => {
-                    if (
-                      setupErrors.some(({ error }) => error instanceof CommunityApiRequestError && error.code === 'plugin-publication-credential-confirmation')
-                    )
-                      setConfirmPublish(true)
+                    if (publicationError) setConfirmPublish(true)
                     else void runSetup(retryTasks)
                   }}
                 >
@@ -358,6 +359,9 @@ export default function CommunitySuiteInstallDialog({
             }
           >
             <p>{t('All members can use the platform credentials through this resource.')}</p>
+            {publicationError instanceof CommunityApiRequestError && publicationError.params?.linkedCredentials && (
+              <p>{publicationError.params.linkedCredentials}</p>
+            )}
           </CommunityDialog>
         ) : null}
         {guard.dialog}
@@ -465,11 +469,9 @@ export default function CommunitySuiteInstallDialog({
                   <div className="page-stack">
                     <h3>{t('Team credentials (optional)')}</h3>
                     {execution.variables.map(variable => (
-                      <CommunityField
+                      <CommunitySkillCredentialField
                         key={variable.name}
                         label={variable.name}
-                        type="password"
-                        autoComplete="new-password"
                         value={credentials[variable.name] ?? ''}
                         onChange={value => setCredentials(current => ({ ...current, [variable.name]: value }))}
                         disabled={busy}

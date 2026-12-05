@@ -1,3 +1,4 @@
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import type { PlatformDatabase } from '../adapters/platform-database.js'
 import { PostgresMcpStore } from '../adapters/postgres-mcp-store.js'
 import { PostgresMcpPolicies } from '../adapters/postgres-mcp-policies.js'
@@ -11,10 +12,10 @@ import { McpDesiredState } from '../use-cases/mcp-desired-state.js'
 import { PostgresExpertReferences } from '../adapters/postgres-expert-references.js'
 
 /** One policy publication owner; transaction-bound repositories record each application diff. */
-export function createMcpStorage(database: PlatformDatabase) {
+export function createMcpStorage(database: PlatformDatabase, rules = platformCredentialRules) {
   const facts = new PostgresMcpFacts(database)
   const work = new PostgresUnitOfWork<McpRepositories>(database, {
-    services: tx => new PostgresMcpStore(tx),
+    services: tx => new PostgresMcpStore(tx, rules),
     policies: tx => new PostgresMcpPolicies(tx),
     metadata: tx => new PostgresMcpMetadata(tx),
     runtime: tx => new PostgresRuntimeDependencyStore(tx),

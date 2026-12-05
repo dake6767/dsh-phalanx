@@ -74,7 +74,7 @@ export function reusableMcpCatalogCredential(service: McpService, preset: McpPre
   if (!service.credential || !preset.entry.credentialLabel || service.run || preset.configuration.run) return
   const saved = URL.parse(service.url),
     next = URL.parse(preset.configuration.url)
-  if (!saved || !next || saved.origin !== next.origin) return
+  if (!saved || !next || (service.credentialId && saved.protocol !== 'https:') || saved.origin !== next.origin) return
   const bindings = (settings: McpPreset['configuration']) => canonicalJson([settings.headers ?? [], settings.query ?? []])
   if (bindings(service) === bindings(preset.configuration)) return service.credential
 }

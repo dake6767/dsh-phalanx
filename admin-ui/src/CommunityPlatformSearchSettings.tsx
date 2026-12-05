@@ -1,3 +1,4 @@
+import CommunityCredentialPicker, { type CredentialSelection } from './CommunityCredentialPicker'
 import { useEffect, useState } from 'react'
 import { Button } from '@heroui/react/button'
 import { Switch } from '@heroui/react/switch'
@@ -12,6 +13,7 @@ export default function CommunityPlatformSearchSettings() {
   const { t, errorText } = usePlatformLanguage()
   const [saved, setSaved] = useState<PlatformSearchSettingsView>()
   const [enabled, setEnabled] = useState(false)
+  const [selection, setSelection] = useState<CredentialSelection>({ mode: 'inline' })
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -24,6 +26,7 @@ export default function CommunityPlatformSearchSettings() {
       .then(value => {
         setSaved(value)
         setEnabled(value.enabled)
+        setSelection(value.credentialId ? { mode: 'reference', id: value.credentialId } : { mode: 'inline' })
       })
       .catch(failure => {
         if (!controller.signal.aborted) setError(failure)
@@ -39,6 +42,7 @@ export default function CommunityPlatformSearchSettings() {
       const value = await savePlatformSearchSettings(change)
       setSaved(value)
       setEnabled(value.enabled)
+      setSelection(value.credentialId ? { mode: 'reference', id: value.credentialId } : { mode: 'inline' })
       setKey('')
       setNotice(true)
     } catch (failure) {
@@ -48,7 +52,9 @@ export default function CommunityPlatformSearchSettings() {
       setBusy(false)
     }
   }
-  const missingKey = enabled && !saved?.hasKey && !key.trim()
+  const reference = selection.mode === 'reference' ? selection.id : undefined
+  const missingKey = enabled && (selection.mode === 'reference' ? !reference : !key && (!saved?.hasKey || Boolean(saved.credentialId)))
+  const changed = saved && (enabled !== saved.enabled || Boolean(enabled && (key || reference !== saved.credentialId)))
 
   return (
     <section className="panel settings-panel" aria-label={t('Platform web search')}>
@@ -64,8 +70,13 @@ export default function CommunityPlatformSearchSettings() {
             onSubmit={event => {
               event.preventDefault()
               if (missingKey || busy) return
-              const apiKey = enabled ? key.trim() : ''
-              void save({ action: 'save', revision: saved.revision, enabled, ...(apiKey ? { apiKey } : {}) })
+              const apiKey = enabled && selection.mode === 'inline' ? key : ''
+              void save({
+                action: 'save',
+                revision: saved.revision,
+                enabled,
+                ...(enabled && reference ? { credentialId: reference } : apiKey ? { apiKey } : {}),
+              })
             }}
           >
             <Switch
@@ -86,23 +97,33 @@ export default function CommunityPlatformSearchSettings() {
             </Switch>
             <p role="status">{t(saved.enabled ? 'Search configured' : saved.hasKey ? 'Search off · key saved' : 'Search off')}</p>
             {enabled && (
-              <CommunityField
-                label={t('DeepSeek Search API key')}
-                type="password"
-                autoComplete="new-password"
-                value={key}
-                onChange={value => {
-                  setKey(value)
+              <CommunityCredentialPicker
+                disabled={busy}
+                selection={selection}
+                onChange={next => {
+                  setSelection(next)
+                  setKey('')
                   setNotice(false)
                 }}
-                disabled={busy}
-                required={!saved.hasKey}
-                placeholder={saved.hasKey ? t('Leave blank to keep the saved key') : undefined}
-              />
+              >
+                <CommunityField
+                  label={t('DeepSeek Search API key')}
+                  type="password"
+                  autoComplete="new-password"
+                  value={key}
+                  onChange={value => {
+                    setKey(value)
+                    setNotice(false)
+                  }}
+                  disabled={busy}
+                  required={!saved.hasKey || Boolean(saved.credentialId)}
+                  placeholder={saved.hasKey && !saved.credentialId ? t('Leave blank to keep the saved key') : undefined}
+                />
+              </CommunityCredentialPicker>
             )}
             <p>{t('Members get this search setting the next time they start their instance.')}</p>
             <div className="settings-panel-actions">
-              <Button type="submit" variant="primary" isDisabled={busy || missingKey || (enabled === saved.enabled && !key.trim())}>
+              <Button type="submit" variant="primary" isDisabled={busy || missingKey || !changed}>
                 {t('Save changes')}
               </Button>
               {saved.hasKey && (

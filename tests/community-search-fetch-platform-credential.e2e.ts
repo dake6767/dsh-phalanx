@@ -292,6 +292,7 @@ it('uses platform search for both the native DeepSeek route and another provider
       expect(environment.includes(PLATFORM_KEY)).toBe(false)
       expect(/ DSH_WEB_SEARCH_PROVIDER=deepseek-search-api(?: |$)/u.test(environment)).toBe(true)
       return {
+        pid,
         hasSearchToken: environment.includes(` ${WEB_TOOLS_MEMBER_TOKEN_ENV}=`),
         gatewayUrl: / DSH_PHALANX_MODEL_GATEWAY_URL=(\S+)/u.exec(environment)?.[1],
       }
@@ -324,7 +325,17 @@ it('uses platform search for both the native DeepSeek route and another provider
   expect((await inspectMemberProcess()).hasSearchToken).toBe(false)
   await ask('PLATFORM_WEB_DISABLED_TASK', 'PLATFORM_SEARCH_DISABLED')
   expect(retrieval.calls).toEqual([])
-  const configured = await searchSettings({ action: 'save', revision: initial.revision, enabled: true, apiKey: PLATFORM_KEY })
+  const credentialUrl = origin + '/admin/api/credentials'
+  expect((await context.request.get(credentialUrl)).status()).toBe(403)
+  const rejected = await admin.request.post(credentialUrl, {
+    headers: { origin: 'https://foreign.example.test' },
+    data: { name: 'Rejected', secret: 'fixture' },
+  })
+  expect(rejected.status()).toBe(403)
+  const createdCredential = await admin.request.post(credentialUrl, { headers: { origin }, data: { name: 'Search', secret: PLATFORM_KEY } })
+  expect(createdCredential.status()).toBe(201)
+  const credential = await createdCredential.json()
+  const configured = await searchSettings({ action: 'save', revision: initial.revision, enabled: true, credentialId: credential.id })
   await ask('PLATFORM_WEB_DISABLED_TASK after saving', 'PLATFORM_SEARCH_DISABLED')
   const restart = async () => {
     const response = await context.request.post(origin + '/recovery/restart', { headers: { origin }, data: { confirmed: true }, timeout: 300_000 })
@@ -383,7 +394,12 @@ it('uses platform search for both the native DeepSeek route and another provider
   await ask('PLATFORM_WEB_DISABLED_TASK after member opts out', 'PLATFORM_SEARCH_DISABLED')
   expect(retrieval.calls).toHaveLength(2)
   await setSearchProvider('deepseek-search-api')
-  const rotated = await searchSettings({ action: 'save', revision: configured.revision, enabled: true, apiKey: 'rotated-search-fixture-key' })
+  const beforeRotation = await inspectMemberProcess()
+  const rotated = await admin.request.post(credentialUrl + '/' + credential.id, {
+    headers: { origin },
+    data: { action: 'rotate', revision: credential.revision, secret: 'rotated-search-fixture-key' },
+  })
+  expect(rotated.ok()).toBe(true)
   const accounts = await openTestAccounts(root)
   let token: string
   try {
@@ -400,7 +416,8 @@ it('uses platform search for both the native DeepSeek route and another provider
   expect((await gateway()).status).toBe(200)
   expect(retrieval.calls.at(-1)?.authorization).toBe('Bearer rotated-search-fixture-key')
   expect(retrieval.calls.at(-1)?.body).not.toHaveProperty('ori_question')
-  const disabled = await searchSettings({ action: 'save', revision: rotated.revision, enabled: false })
+  expect((await inspectMemberProcess()).pid).toBe(beforeRotation.pid)
+  const disabled = await searchSettings({ action: 'save', revision: configured.revision, enabled: false })
   expect(disabled).toMatchObject({ enabled: false, hasKey: true })
   expect((await gateway()).status).toBe(503)
   await restart()

@@ -26,7 +26,7 @@ function view(row: PluginUpstream): CommunityPluginUpstreamView {
     ...(row.model ? { model: row.model } : {}),
     headers: row.headers.map(header => ({ name: header.name, configured: !!header.value, last4: header.value.slice(-4) })),
     ...(row.testRequest ? { testRequest: { method: row.testRequest.method, configured: true as const } } : {}),
-    credential: { configured: !!row.credential, last4: row.credential.slice(-4) },
+    credential: { configured: !!row.credential, last4: row.credentialId && row.credential.length <= 4 ? '' : row.credential.slice(-4) },
   }
 }
 
@@ -54,7 +54,7 @@ export class PluginUpstreamAdministration {
     })
     return [
       ...rows.map(row => {
-        const projected = view(row)
+        const projected = { ...view(row), ...(row.credentialId ? { credentialId: row.credentialId } : {}) }
         if (!declared.has(row.name)) return projected
         return {
           ...projected,
@@ -76,7 +76,7 @@ export class PluginUpstreamAdministration {
   }
   private async managedImages(plugin: LibraryPlugin) {
     if (!plugin.suiteOrigin || !plugin.current) return []
-    const configuration = (await this.services?.installedServices?.(plugin.packageName))?.configuration
+    const configuration = (await this.services?.installedServices?.(plugin.packageName, 'configuration'))?.configuration
     return configuration?.ownerVersion === plugin.current.integrity && plugin.suiteOrigin === suiteInstallOrigin(configuration.identity.id)
       ? deferredPluginUpstreams(configuration.slots)
       : []
@@ -129,6 +129,7 @@ export class PluginUpstreamAdministration {
                 name: input.upstream.name,
                 baseUrl: input.upstream.baseUrl,
                 ...(input.upstream.model === undefined ? {} : { model: input.upstream.model }),
+                ...(input.upstream.credentialId === undefined ? {} : { credentialId: input.upstream.credentialId }),
                 ...(input.upstream.credential === undefined ? {} : { credential: input.upstream.credential }),
                 ...(input.upstream.clearCredential ? { clearCredential: true } : {}),
                 headers: managedHeaders,

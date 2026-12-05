@@ -22,9 +22,13 @@ export class PostgresMcpStateQuery implements McpStateQueryPort {
       const groups = await policies.groups(),
         members = await policies.members()
       const protectedRows = await sql.query('SELECT service,scope,field,value FROM dsh_phalanx.mcp_secrets ORDER BY service,scope,field')
+      const linked = await sql.query(`SELECT r.owner_key,r.slot_key,c.secret FROM dsh_phalanx.platform_credential_references r
+        JOIN dsh_phalanx.platform_credentials c ON c.id=r.credential_id WHERE r.owner_kind='mcp-service' ORDER BY r.owner_key,r.slot_key`)
       return {
         services,
-        protectedRevision: createHash('sha256').update(JSON.stringify(protectedRows)).digest('hex'),
+        protectedRevision: createHash('sha256')
+          .update(JSON.stringify([...protectedRows, ...linked]))
+          .digest('hex'),
         grants: Object.fromEntries(groups.map(row => [row.groupId, row.names])),
         selections: Object.fromEntries(members.flatMap(row => (row.selections === undefined ? [] : [[row.spaceId, row.selections]]))),
         preferences: Object.fromEntries(members.flatMap(row => (row.preferences === undefined ? [] : [[row.spaceId, row.preferences]]))),

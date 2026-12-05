@@ -1,3 +1,4 @@
+import { PostgresPlatformCredentials } from '../src/adapters/postgres-platform-credentials.js'
 import { pluginCatalogRevision } from '../src/domain/plugin-library.js'
 import { expect, it } from 'vitest'
 import { YamlPluginAccessSyntax } from '../src/adapters/plugin-access-syntax.js'
@@ -90,6 +91,10 @@ it.each([
     binding: { kind: 'json-settings', file: imageSlot.binding.file, upstream: imageSlot.binding.upstream, fields: imageSlot.binding.fields },
     backends: [{ ...imageSlot.backends[0]!, fields: [{ name: 'MODEL', type: 'text', required: true }], upstream: { model: 'MODEL' } }],
   } satisfies CatalogPluginServiceSlot
+  const linked =
+    scenario === 'enabled'
+      ? await new PostgresPlatformCredentials(f.database).create({ name: 'Legacy image reference', notes: '', secret: credential! })
+      : undefined
   const provider = {
     name: 'image-provider',
     baseUrl: 'https://example.test/v1',
@@ -104,7 +109,7 @@ it.each([
         serviceIdentity: identity,
       })
       if (credential === undefined) return
-      await rows.pluginUpstreams.save(name, [provider])
+      await rows.pluginUpstreams.save(name, [linked ? { ...provider, credential: '', credentialId: linked.id } : provider])
       const services = (await rows.pluginAccess.installedServices!(name))!
       await rows.pluginAccess.saveInstalledServices!(
         name,
@@ -136,6 +141,7 @@ it.each([
         }),
       ).rejects.toThrow('interrupted update')
       expect(await readProtected()).toEqual(originalProtected)
+      expect((await new PostgresPlatformCredentials(f.database).get(linked!.id))?.references).toMatchObject([{ slotKey: 'upstream/image-provider' }])
       await storage.work.run(async rows => {
         expect((await rows.pluginAccess.installedServices!(name))?.configuration.ownerVersion).toBe(before.item.integrity)
         expect((await rows.pluginUpstreams.list(name))[0]?.model).toBe(provider.model)
@@ -145,7 +151,7 @@ it.each([
     await storage.work.run(async rows => {
       const upstreams = await rows.pluginUpstreams.list(name)
       expect(upstreams).toHaveLength(1)
-      expect(upstreams[0]).toMatchObject({ name: provider.name, nativeServiceOnly: true })
+      expect(upstreams[0]).toMatchObject({ name: provider.name, nativeServiceOnly: true, ...(linked ? { credentialId: linked.id } : {}) })
       expect(upstreams[0]?.model).toBe(credential === undefined ? undefined : legacyModel)
       expect(upstreams[0]?.baseUrl).toBe(credential === undefined ? '' : provider.baseUrl)
       expect(upstreams[0]?.credential).toBe(unreadable && !corruptHeader ? '' : provider.credential)

@@ -61,7 +61,7 @@ export interface SuiteExecutionSnapshot {
     readonly blocked: readonly string[]
   }[]
   readonly runtimeDependencies: readonly string[]
-  readonly variables: readonly { readonly name: string; readonly secret: boolean; readonly hadValue: boolean }[]
+  readonly variables: readonly { readonly name: string; readonly secret: boolean; readonly hadValue: boolean; readonly credentialId?: string }[]
   readonly approvedContribution?: string
   readonly contributionReceipt?: { readonly id: string; readonly revision: string; readonly warning?: string }
   readonly awaitingPreparation?: boolean

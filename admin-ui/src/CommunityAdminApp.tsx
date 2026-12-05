@@ -20,6 +20,7 @@ const Dependencies = lazy(() => import('./CommunityRuntimeDependencies'))
 const Plugins = lazy(() => import('./CommunityPluginsPage'))
 const Groups = lazy(() => import('./CommunityGroupsPage'))
 const Accounts = lazy(() => import('./CommunityAccountsPage'))
+const Credentials = lazy(() => import('./CommunityPlatformCredentials'))
 const Models = lazy(() => import('./CommunityModelsPanel'))
 const SystemSettings = lazy(() => import('./CommunitySystemSettingsPage'))
 const navIcons = {
@@ -31,6 +32,7 @@ const navIcons = {
   experts: 'experts',
   'runtime-dependencies': 'package',
   'usage-records': 'usage',
+  credentials: 'shield',
   models: 'models',
   settings: 'settings',
 } as const
@@ -43,6 +45,7 @@ const routes = [
   ['experts', 'Expert library'],
   ['runtime-dependencies', 'Runtime dependencies'],
   ['usage-records', 'Usage records'],
+  ['credentials', 'Platform credentials'],
   ['models', 'Model management'],
   ['settings', 'System settings'],
 ] as const
@@ -61,25 +64,27 @@ export default function CommunityAdminApp() {
   const extra = navigation.find(page => page.path === location.pathname)
   const route = extraPath
     ? undefined
-    : featureVisible('usage') && location.pathname.endsWith('/usage-records')
-      ? 'usage-records'
-      : featureVisible('experts') && location.pathname.endsWith('/experts')
-        ? 'experts'
-        : location.pathname.endsWith('/runtime-dependencies')
-          ? 'runtime-dependencies'
-          : location.pathname.endsWith('/mcp')
-            ? 'mcp'
-            : location.pathname.endsWith('/skills')
-              ? 'skills'
-              : location.pathname.endsWith('/plugins')
-                ? 'plugins'
-                : location.pathname.endsWith('/groups')
-                  ? 'groups'
-                  : location.pathname.endsWith('/models')
-                    ? 'models'
-                    : location.pathname.endsWith('/settings')
-                      ? 'settings'
-                      : 'accounts'
+    : location.pathname === '/admin/credentials'
+      ? 'credentials'
+      : featureVisible('usage') && location.pathname.endsWith('/usage-records')
+        ? 'usage-records'
+        : featureVisible('experts') && location.pathname.endsWith('/experts')
+          ? 'experts'
+          : location.pathname.endsWith('/runtime-dependencies')
+            ? 'runtime-dependencies'
+            : location.pathname.endsWith('/mcp')
+              ? 'mcp'
+              : location.pathname.endsWith('/skills')
+                ? 'skills'
+                : location.pathname.endsWith('/plugins')
+                  ? 'plugins'
+                  : location.pathname.endsWith('/groups')
+                    ? 'groups'
+                    : location.pathname.endsWith('/models')
+                      ? 'models'
+                      : location.pathname.endsWith('/settings')
+                        ? 'settings'
+                        : 'accounts'
   const title = extra?.label[locale] ?? (route ? t(routes.find(([id]) => id === route)![1]) : undefined)
   useEffect(() => {
     if (title) document.title = `${title} · dsh-phalanx`
@@ -216,6 +221,8 @@ export default function CommunityAdminApp() {
                   <Groups />
                 ) : route === 'accounts' ? (
                   <Accounts session={session} />
+                ) : route === 'credentials' ? (
+                  <Credentials />
                 ) : route === 'models' ? (
                   <Models
                     onConfigured={configured => setSession(viewer => (viewer ? { ...viewer, modelState: configured ? 'configured' : 'unconfigured' } : viewer))}

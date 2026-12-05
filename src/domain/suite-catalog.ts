@@ -131,6 +131,11 @@ export interface SuiteReplacedEntry {
   readonly name: string
   readonly revision?: string
 }
+export type SuiteCredentialValue = string | { readonly credentialId: string }
+export type SuiteCredentials = Readonly<Record<string, SuiteCredentialValue>>
+/** A stored variable can be explicitly cleared. Blank strings still preserve its saved value. */
+export type SuiteCredentialUpdates = Readonly<Record<string, SuiteCredentialValue | null>>
+export type SuiteCredentialBatch = readonly { owner: string; credentials: SuiteCredentialUpdates }[]
 export interface SuiteInstallRequest {
   readonly id: string
   readonly requestId: string
@@ -138,7 +143,7 @@ export interface SuiteInstallRequest {
   readonly groups?: readonly string[]
   readonly publish?: boolean
   /** Delegated execution variable values; held in memory for the task only, never in the install record. */
-  readonly credentials?: Readonly<Record<string, string>>
+  readonly credentials?: SuiteCredentials
   /** Image credentials stay in the task until the installation transaction commits. */
   readonly imageSettings?: readonly SuiteInstallImageSettings[]
   /** Service values stay in the task until the installation transaction commits. */
@@ -152,12 +157,13 @@ export interface SuiteInstallImageSettings {
   readonly baseUrl: string
   readonly model: string
   readonly credential: string
+  readonly credentialId?: string
 }
 
 export interface SuiteInstallServiceSettings {
   readonly slot: string
   readonly backend: string
-  readonly values: Readonly<Record<string, string>>
+  readonly values: SuiteCredentials
 }
 
 function suiteInstallServiceSettings(value: unknown): readonly SuiteInstallServiceSettings[] {
@@ -176,12 +182,17 @@ function suiteInstallServiceSettings(value: unknown): readonly SuiteInstallServi
     )
       throw invalidRequest()
     const entries = Object.entries(values)
-    if (entries.some(([name, field]) => !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(name) || typeof field !== 'string' || field.length > 65536))
+    if (
+      entries.some(
+        ([name, field]) =>
+          !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/u.test(name) || (typeof field === 'string' ? field.length > 65536 : !validCredentialReference(field)),
+      )
+    )
       throw invalidRequest()
     const identity = JSON.stringify([slot, backend])
     if (names.has(identity)) throw invalidRequest()
     names.add(identity)
-    return { slot, backend, values: Object.fromEntries(entries.filter(([, field]) => field.trim() !== '')) }
+    return { slot, backend, values: Object.fromEntries(entries.filter(([, field]) => typeof field !== 'string' || field.trim() !== '')) }
   })
 }
 
@@ -189,31 +200,55 @@ function suiteInstallImageSettings(value: unknown): readonly SuiteInstallImageSe
   if (!Array.isArray(value) || value.length > 32) throw invalidRequest()
   const names = new Set<string>()
   return value.map(row => {
-    if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).some(key => !['name', 'baseUrl', 'model', 'credential'].includes(key)))
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      Array.isArray(row) ||
+      Object.keys(row).some(key => !['name', 'baseUrl', 'model', 'credential', 'credentialId'].includes(key))
+    )
       throw invalidRequest()
-    const { name, baseUrl, model, credential } = row as SuiteInstallImageSettings
+    const { name, baseUrl, model, credential = '', credentialId } = row as SuiteInstallImageSettings
     if (typeof credential !== 'string' || credential.length > 65536 || typeof baseUrl !== 'string' || baseUrl.length > 4096) throw invalidRequest()
-    const input = { name, baseUrl, model, credential, headers: [] }
+    const settings = { name, baseUrl, model, credential, ...(credentialId === undefined ? {} : { credentialId }) }
+    const input = { ...settings, headers: [] }
     upstreamInput(input)
     if (!imageUpstreamReady(input) || names.has(name)) throw invalidRequest()
     names.add(name)
-    return { name, baseUrl, model, credential }
+    return settings
   })
 }
 
 export const invalidRequest = () => new BusinessRuleError('invalid', 'Invalid suite catalog request.', 'suite-catalog-invalid')
 
-/** Blank values are skipped so a wizard may leave credentials for later. */
-export function suiteCredentialsInput(value: unknown): Readonly<Record<string, string>> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 64) throw invalidRequest()
-  const entries = Object.entries(value as Record<string, unknown>)
-  if (
-    entries.some(
-      ([name, secret]) => !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(name) || typeof secret !== 'string' || secret.length > 65536 || secret.includes('\0'),
-    )
+function validCredentialReference(input: unknown): input is { credentialId: string } {
+  return (
+    !!input &&
+    typeof input === 'object' &&
+    !Array.isArray(input) &&
+    Object.keys(input).length === 1 &&
+    'credentialId' in input &&
+    typeof input.credentialId === 'string' &&
+    !!input.credentialId.trim()
   )
-    throw invalidRequest()
-  return Object.fromEntries((entries as [string, string][]).filter(([, secret]) => secret.trim() !== ''))
+}
+
+/** Blank values are skipped so a wizard may leave credentials for later. */
+export function suiteCredentialsInput(value: unknown): SuiteCredentials
+export function suiteCredentialsInput(value: unknown, allowClear: true): SuiteCredentialUpdates
+export function suiteCredentialsInput(value: unknown, allowClear = false): SuiteCredentialUpdates {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 64) throw invalidRequest()
+  const entries: [string, SuiteCredentialValue | null][] = []
+  for (const [name, secret] of Object.entries(value)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(name)) throw invalidRequest()
+    if (secret === null && allowClear) entries.push([name, null])
+    else if (typeof secret === 'string') {
+      if (secret.length > 65536 || secret.includes('\0')) throw invalidRequest()
+      if (secret.trim()) entries.push([name, secret])
+    } else if (validCredentialReference(secret)) {
+      entries.push([name, { credentialId: secret.credentialId }])
+    } else throw invalidRequest()
+  }
+  return Object.fromEntries(entries)
 }
 
 export interface SuiteUninstallRequest {

@@ -17,7 +17,7 @@ it('drains accepted credential saves before stop returns and refuses later saves
       entered = resolve
     })
   let suites: SuiteCatalog | undefined
-  const original = f.execution.saveSuiteCredentials.bind(f.execution)
+  const original = f.execution.saveSuiteCredentialBatch.bind(f.execution)
   try {
     await f.suites.install(f.actor, { id: 'fixture-suite', requestId: 'request-credentials-1', credentials: { SUITE_KEY: 'fictional-suite-key' } })
     await f.settled()
@@ -33,7 +33,7 @@ it('drains accepted credential saves before stop returns and refuses later saves
       f.packs,
       f.execution,
     )
-    f.execution.saveSuiteCredentials = async (...args) => {
+    f.execution.saveSuiteCredentialBatch = async (...args) => {
       entered()
       await gate
       await original(...args)
@@ -53,8 +53,42 @@ it('drains accepted credential saves before stop returns and refuses later saves
   } finally {
     release()
     await Promise.allSettled([...(saving ? [saving] : []), ...(stopping ? [stopping] : [])])
-    f.execution.saveSuiteCredentials = original
+    f.execution.saveSuiteCredentialBatch = original
     await suites?.stop()
+    await f.close()
+  }
+})
+
+it('rolls back all owners when a later credential binding is unavailable', async () => {
+  const f = await postgresSuiteService()
+  try {
+    const one = suiteVersion(1)
+    const definition = one.items.find(item => item.kind === 'execution')!
+    f.upgrade({
+      ...one,
+      items: [
+        ...one.items,
+        {
+          ...definition,
+          skill: 'obsolete',
+          delegated: [{ command: 'other-cli', blocked: [] }],
+          variables: [{ name: 'OTHER_KEY', purpose: { en: 'Other key', 'zh-CN': '另一密钥' } }],
+        },
+      ],
+    })
+    await f.suites.install(f.actor, { id: 'fixture-suite', requestId: 'request-credential-batch' })
+    await f.settled()
+    const first = await f.runtime.execution.get('skill:one')
+    expect(first?.enabled).toBe(false)
+    await expect(
+      f.suites.saveCredentials(f.actor, 'fixture-suite', {
+        SUITE_KEY: 'fictional-new-value',
+        OTHER_KEY: { credentialId: 'unavailable' },
+      }),
+    ).rejects.toMatchObject({ code: 'not-found' })
+    expect(await f.runtime.execution.get('skill:one')).toEqual(first)
+    expect((await f.runtime.execution.get('skill:obsolete'))?.enabled).toBe(false)
+  } finally {
     await f.close()
   }
 })

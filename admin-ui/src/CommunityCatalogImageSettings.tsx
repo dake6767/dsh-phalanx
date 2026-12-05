@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { Button } from '@heroui/react/button'
 import type { SuiteInstallImageSettings } from '../../src/domain/suite-catalog'
-import CommunityField from './CommunityField'
+import CommunityServiceField from './CommunityServiceField'
 import { usePlatformLanguage } from './CommunityLanguage'
 
 export type CatalogImageDrafts = Record<string, Partial<SuiteInstallImageSettings>>
@@ -15,9 +15,16 @@ const imageFields = [
 export function catalogImageGroups(names: readonly string[], imageDrafts: CatalogImageDrafts) {
   return names.map(name => {
     const draft = imageDrafts[name]
-    const values = { name, baseUrl: draft?.baseUrl?.trim() ?? '', credential: draft?.credential ?? '', model: draft?.model?.trim() ?? '' }
-    const started = imageFields.some(field => values[field.name].trim())
-    const missing = started ? imageFields.filter(field => !values[field.name].trim()) : []
+    const values = {
+      name,
+      baseUrl: draft?.baseUrl?.trim() ?? '',
+      credential: draft?.credential ?? '',
+      ...(draft?.credentialId ? { credentialId: draft.credentialId } : {}),
+      model: draft?.model?.trim() ?? '',
+    }
+    const present = (field: (typeof imageFields)[number]) => (field.name === 'credential' && !!values.credentialId) || !!values[field.name].trim()
+    const started = imageFields.some(present)
+    const missing = started ? imageFields.filter(field => !present(field)) : []
     return { name, values, started, missing }
   })
 }
@@ -40,14 +47,29 @@ export default function CommunityCatalogImageSettings({
         <section className="catalog-service-slot" key={name} aria-label={t('Image generation')}>
           <h3>{t('Image generation')}</h3>
           {imageFields.map(field => (
-            <CommunityField
+            <CommunityServiceField
               key={field.name}
               label={t(field.label)}
               type={field.type}
               autoComplete={field.type === 'password' ? 'new-password' : 'off'}
-              value={drafts[name]?.[field.name] ?? ''}
+              value={
+                field.name === 'credential' && drafts[name]?.credentialId !== undefined
+                  ? { credentialId: drafts[name].credentialId }
+                  : (drafts[name]?.[field.name] ?? '')
+              }
               disabled={disabled}
-              onChange={value => onDrafts(current => ({ ...current, [name]: { ...current[name], [field.name]: value } }))}
+              onChange={value =>
+                onDrafts(current => {
+                  const next = { ...current[name] }
+                  if (field.name === 'credential') delete next.credentialId
+                  if (typeof value === 'string') next[field.name] = value
+                  else {
+                    next.credential = ''
+                    next.credentialId = value.credentialId
+                  }
+                  return { ...current, [name]: next }
+                })
+              }
             />
           ))}
           {missing.length ? <p role="status">{t('Fields to configure: {fields}', { fields: missing.map(field => t(field.label)).join(' · ') })}</p> : null}

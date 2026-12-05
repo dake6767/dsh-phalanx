@@ -1,3 +1,4 @@
+import { McpCredentialFields, useMcpCredentialDraft } from './CommunityMcpCredentials'
 import { communityMcpPublicationImpact } from './community-publication-api'
 import { CommunityMcpPublicationSection, CommunityMcpPublicationConfirmation } from './CommunityMcpPublication'
 import { mcpWriteInput } from '../../src/domain/mcp-service'
@@ -45,19 +46,18 @@ export default function McpEditor({
   const [draft, setDraft] = useState(initial),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>()
-  const [credential, setCredential] = useState(seed?.input.credential ?? ''),
-    [clearCredential, setClearCredential] = useState(false),
-    [tab, setTab] = useState('basic')
-  const [credentials, setCredentials] = useState<Record<string, string>>({ ...seed?.input.credentials })
+  const [tab, setTab] = useState('basic')
+  const secrets = useMcpCredentialDraft(settings, draft, seed?.input)
   const id = useId(),
     pending = useRef(false),
     form = useRef<HTMLFormElement>(null)
   const valid =
+    secrets.valid &&
     /^p-[A-Za-z0-9_-]{1,30}$/.test(draft.name) &&
     (draft.run
       ? draft.run.command.trim().length > 0 || Boolean(settings?.protectedFields.command?.configured)
       : draft.url.trim().length > 0 || Boolean(settings?.protectedFields.url?.configured))
-  const dirty = !settings || Object.keys(credentials).length > 0 || JSON.stringify(draft) !== JSON.stringify(initial) || credential !== '' || clearCredential
+  const dirty = !settings || secrets.dirty || JSON.stringify(draft) !== JSON.stringify(initial)
   // Refresh only on opening an already tested service; never poll in the background.
   useEffect(() => {
     if (value === 'new' || value.catalog || value.testStatus === 'untested') return
@@ -137,7 +137,7 @@ export default function McpEditor({
       if (dirty || !settings) {
         const rows = await updateCommunityMcp({
           action: 'save',
-          service: { ...draft, credentials, ...(clearCredential ? { clearCredential: true } : credential ? { credential } : {}) },
+          service: { ...draft, ...secrets.credentialInput() },
           create: !settings,
           originalName: settings?.name,
         })
@@ -145,9 +145,7 @@ export default function McpEditor({
         setSettings(next)
         setInitial(inputOf(next))
         setDraft(inputOf(next))
-        setCredential('')
-        setCredentials({})
-        setClearCredential(false)
+        secrets.reset()
         onSaved(rows)
       }
       if (testing) {
@@ -201,9 +199,7 @@ export default function McpEditor({
   }
   const discard = () => {
     setDraft(initial)
-    setCredentials({})
-    setCredential('')
-    setClearCredential(false)
+    secrets.reset()
   }
   const guard = useDraftGuard(dirty, () => save(), discard, busy)
   return (
@@ -420,79 +416,7 @@ export default function McpEditor({
               </McpEditorSection>
             </Tabs.Panel>
             <Tabs.Panel id="access" className="plugin-settings-panel mcp-editor-panel" shouldForceMount data-editor-tab="access">
-              {!settings?.catalog || settings.catalogCredentialSlot ? (
-                <McpEditorSection title={t('Platform credential')}>
-                  <p className="upstream-editor-description">{t('Credentials stay on the platform. Address and header changes apply to the next request.')}</p>
-                  <Chip size="sm" variant="soft">
-                    {t(settings?.credentialConfigured ? 'Credential configured' : 'Credential not configured')}
-                    {settings?.credential.last4 ? ` ••••${settings.credential.last4}` : ''}
-                  </Chip>
-                  <CommunityField
-                    label={t('Platform credential')}
-                    type="password"
-                    value={credential}
-                    onChange={next => {
-                      setCredential(next)
-                      setClearCredential(false)
-                    }}
-                    disabled={busy}
-                    autoComplete="new-password"
-                    description={t(
-                      settings?.credentialConfigured ? 'Leave blank to keep the saved credential.' : 'Enter the credential used by this upstream.',
-                    )}
-                  />
-                  {settings?.credentialConfigured ? (
-                    <Button
-                      variant="secondary"
-                      isDisabled={busy}
-                      onPress={() => {
-                        setClearCredential(!clearCredential)
-                        setCredential('')
-                      }}
-                    >
-                      {t(clearCredential ? 'Keep saved credential' : 'Clear saved credential')}
-                    </Button>
-                  ) : null}
-                  {clearCredential ? <p role="status">{t('The credential will be cleared when you save.')}</p> : null}
-                  {Array.from(new Set([...(settings?.credentialNames ?? []), ...Object.keys(credentials)])).map(name => (
-                    <div key={name}>
-                      <CommunityField
-                        key={name}
-                        label={t('Platform credential {name}', { name })}
-                        type="password"
-                        value={credentials[name] ?? ''}
-                        disabled={busy}
-                        onChange={value => {
-                          setCredentials({ ...credentials, [name]: value })
-                          setDraft({ ...draft, removeCredentials: draft.removeCredentials?.filter(row => row !== name) })
-                        }}
-                        placeholder={settings?.credentials[name]?.configured ? `••••${settings.credentials[name].last4}` : undefined}
-                        description={t('Leave blank to keep the saved credential.')}
-                      />
-                      <Button
-                        variant="secondary"
-                        isDisabled={busy}
-                        onPress={() => {
-                          setCredentials({ ...credentials, [name]: '' })
-                          setDraft({
-                            ...draft,
-                            removeCredentials: draft.removeCredentials?.includes(name)
-                              ? draft.removeCredentials.filter(row => row !== name)
-                              : [...(draft.removeCredentials ?? []), name],
-                          })
-                        }}
-                      >
-                        {t(draft.removeCredentials?.includes(name) ? 'Keep saved credential' : 'Clear saved credential')}
-                      </Button>
-                    </div>
-                  ))}
-                  {draft.run?.location === 'member' ? (
-                    <p>{t('Member container run cannot use platform credentials. Clear credentials and their templates first.')}</p>
-                  ) : null}
-                </McpEditorSection>
-              ) : (
-                <p>{t('No credential required')}</p>
-              )}
+              <McpCredentialFields fields={secrets.fields} busy={busy} />
               {!settings?.catalog && !draft.run ? (
                 <McpEditorSection title={t('Request configuration')}>
                   <p>{t('Use {credential} for the saved secret. Fixed values replace member headers.')}</p>

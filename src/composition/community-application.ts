@@ -27,7 +27,7 @@ import {
   recoverCommunityStores,
   startCommunityFeatures,
 } from './community-feature-lifecycle.js'
-import { PostgresPlatformSearchSettings } from '../adapters/postgres-platform-search-settings.js'
+import { createPlatformCredentialServices } from './platform-credential-services.js'
 import { PostgresSessionKey } from '../adapters/postgres-session-key.js'
 import { PostgresUsageRecords } from '../adapters/postgres-usage-records.js'
 import { declaredPlatformVersion, pluginCompatibilityTarget } from '../adapters/runtime-revision.js'
@@ -104,7 +104,6 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
     const { store: modelStore, memberModels: memberModelsProjection } = createSharedModelStorage(database, dataRoot, config.runtime)
     // The per-space projection owner reads the committed state through the store it is handed to.
     const modelAccess: PostgresCommunityModelAccess = new PostgresCommunityModelAccess(database)
-    const platformSearch = new PostgresPlatformSearchSettings(database)
     const userSpaces: FileCommunityUserSpaces = new FileCommunityUserSpaces(config.runtime, accounts, spaceStorage.guard)
     const {
       skillStorage,
@@ -147,6 +146,7 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
       canDiscardArtifacts,
       mcpCatalog: () => loadMcpCatalog(),
     })
+    const credentialServices = createPlatformCredentialServices(database, accounts, modelStore, sharedMcp)
     const pluginLibrary = createCommunityPlugins({
       database,
       config,
@@ -206,7 +206,7 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
     const memberGatewayAccess = async (userId: string) => ({
       url: `${lifecycle.gatewayOrigin().origin}${MODEL_GATEWAY_BASE_PATH}`,
       token: await modelAccess.forUser(userId, (await accounts.getState(userId))!.spaceId),
-      platformSearchEnabled: (await platformSearch.view()).enabled,
+      platformSearchEnabled: (await credentialServices.platformSearch.view()).enabled,
     })
     const runtime: CommunityRuntimePort =
       options.runtime ??
@@ -306,7 +306,7 @@ export function createCommunityApplication(config: CommunityConfig, options: Com
       kind => (kind === 'skill' ? executionPreparation.changed() : Promise.resolve()),
     )
     const { mcpImports, memberMcpProbe, mcpProbe, proxyAgent, proxy, preview, origin, databaseOnboarding, listeners } = createCommunityEntryHandlers({
-      platformSearch,
+      ...credentialServices,
       platformVoice,
       ...pluginMembers,
       accounts,

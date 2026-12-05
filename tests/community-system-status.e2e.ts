@@ -1,4 +1,5 @@
 // Validation: T1; real credentials: none; controlled browser/process fixtures. CI selects its explicit public-entry subset.
+import { manualSignal } from './support/manual-signal.js'
 import { execFile } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -115,6 +116,69 @@ it('shows bilingual database and key facts and shares an offline-backup confirma
   await clearSearch.click()
   await confirmClear.getByRole('button', { name: 'Clear search key' }).click()
   await search.getByText('Search off', { exact: true }).waitFor()
+  await toggleLabel.click()
+  const captured = manualSignal(),
+    releaseList = manualSignal(),
+    delivered = manualSignal()
+  await page.route(
+    '**/admin/api/credentials',
+    async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      captured.resolve()
+      await releaseList.promise
+      await route.fulfill({ response })
+      delivered.resolve()
+    },
+    { times: 1 },
+  )
+  await search.getByRole('button', { name: /Credential source/u }).click()
+  await page.getByRole('option', { name: 'Use platform credential' }).click()
+  await captured.promise
+  await search.getByRole('button', { name: 'New platform credential' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Credential name').fill('Search fixture')
+  await dialog.getByLabel('Credential notes').fill('Retrieval team')
+  await dialog.getByLabel('Credential value').fill('fixture-search-a123')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  releaseList.resolve()
+  await delivered.promise
+  await search.getByLabel('Search by name or notes').fill('Retrieval')
+  await search
+    .getByRole('button', { name: /Platform credential/u })
+    .filter({ hasText: 'Search fixture' })
+    .waitFor()
+  await saveSearch.click()
+  await search.getByText('Search configured', { exact: true }).waitFor()
+  await page.getByRole('link', { name: 'Platform credentials', exact: true }).click()
+  await page.getByLabel('Search by name or notes').fill('Retrieval')
+  const credentialRow = page.getByRole('listitem').filter({ hasText: 'Search fixture' })
+  await credentialRow.getByRole('button', { name: 'References (1)' }).click()
+  await dialog.getByText('Platform web search · apiKey').waitFor()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await credentialRow.getByRole('button', { name: 'Delete credential' }).click()
+  expect(await dialog.getByRole('button', { name: 'Delete credential' }).isDisabled()).toBe(true)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await credentialRow.getByRole('button', { name: 'Edit platform credential' }).click()
+  await dialog.getByLabel('Credential name').fill('Renamed search fixture')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  const renamed = page.getByRole('listitem').filter({ hasText: 'Renamed search fixture' })
+  await renamed.getByRole('button', { name: 'Rotate credential' }).click()
+  await dialog.getByLabel('Credential value').fill('fixture-search-b456')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await renamed.getByText('••••b456').waitFor()
+  await page.getByRole('link', { name: 'System settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'DSH features' }).click()
+  await clearSearch.click()
+  await confirmClear.getByRole('button', { name: 'Clear search key' }).click()
+  await search.getByText('Search off', { exact: true }).waitFor()
+  await page.getByRole('link', { name: 'Platform credentials', exact: true }).click()
+  await renamed.getByRole('button', { name: 'Delete credential' }).click()
+  await dialog.getByRole('button', { name: 'Delete credential' }).click()
+  await page.getByText('No matching credentials').waitFor()
+  await page.getByRole('link', { name: 'System settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'DSH features' }).click()
   const voice = page.getByRole('region', { name: 'Platform voice input' })
   await voice.getByText('Voice input off', { exact: true }).waitFor()
   expect(await voice.getByRole('radio', { name: 'Standard (INT8, about 239 MB)' }).isChecked()).toBe(true)

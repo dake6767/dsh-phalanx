@@ -1,3 +1,4 @@
+import type { PlatformCredentialLabel } from './platform-credential-contract.js'
 /** Management wire types owned by this domain; exported through admin-contract. */
 import type { CommunityApiErrorBody, CommunityErrorCode } from './admin-error-contract.js'
 import type { PlatformLocale } from './platform-language.js'
@@ -38,8 +39,10 @@ export interface CommunityPluginView extends PluginDisplayFields {
   readonly maintenanceRevision?: string
   /** Owning catalog origin while the plugin belongs to a catalog entry. */
   readonly suiteOrigin?: string
+  readonly hasInstalledServices?: true
   readonly accessConfigured?: boolean
   readonly invalidAccessEntries?: readonly string[]
+  readonly linkedCredentials?: readonly PlatformCredentialLabel[]
   readonly hasPlatformCredential?: boolean
   readonly selectedMembers?: number
   readonly incompatible?: boolean

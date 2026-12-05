@@ -143,6 +143,7 @@ export async function postgresSuiteService() {
       undefined,
       undefined,
       dependencies,
+      runtime.work,
     )
     const store = createSuiteStorage(f.database)
     let entries: readonly SuiteCatalogEntry[] = [suiteVersion(1)]

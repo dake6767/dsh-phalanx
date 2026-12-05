@@ -1,3 +1,4 @@
+import type { SuiteCredentials } from './suite-catalog.js'
 import { canonicalJson } from './suite-catalog-document.js'
 import { BusinessRuleError } from './business-error.js'
 import {
@@ -25,13 +26,14 @@ export interface InstalledServices<Slot extends InstalledServiceSlot = Installed
   readonly ownerVersion?: string
   readonly slots: readonly Slot[]
   readonly settings: readonly InstalledServiceSettings[]
+  readonly credentialIds?: Readonly<Record<string, string>>
   readonly legacyValues?: Readonly<Record<string, string>>
 }
 
 export type InstalledServiceChange =
   | { readonly action: 'discard-legacy'; readonly field: string; readonly confirmed: true }
   | ({ readonly slot: string; readonly backend: string } & (
-      | { readonly action: 'save'; readonly values: Readonly<Record<string, string>> }
+      | { readonly action: 'save'; readonly values: SuiteCredentials }
       | { readonly action: 'enable' | 'disable' }
       | { readonly action: 'clear' | 'adopt-legacy'; readonly field: string; readonly confirmed: true }
     ))
@@ -39,8 +41,12 @@ export type InstalledServiceChange =
 const invalid = () => new BusinessRuleError('invalid', 'Check the service backend and its configuration.', 'execution-config-invalid')
 export const installedServiceConflict = () =>
   new BusinessRuleError('conflict', 'Platform configuration changed. Reload before saving.', 'platform-configuration-conflict')
-export function serviceBackendComplete(backend: CatalogServiceBackend, values: InstalledServiceSettings['values']): boolean {
-  const configured = (name: string) => Object.hasOwn(values, name) && Boolean(values[name])
+export function serviceBackendComplete(
+  backend: CatalogServiceBackend,
+  values: InstalledServiceSettings['values'],
+  reference?: (field: string) => string | undefined,
+): boolean {
+  const configured = (name: string) => Object.hasOwn(values, name) && Boolean(values[name] || reference?.(name))
   const configuredGroups = new Set(backend.fields.filter(field => field.requiredGroup && configured(field.name)).map(field => field.requiredGroup))
   return backend.fields.every(field => (!field.required || configured(field.name)) && (!field.requiredGroup || configuredGroups.has(field.requiredGroup)))
 }
@@ -111,7 +117,13 @@ export function installServiceDefinition<Slot extends InstalledServiceSlot>(
       return [{ ...old, values, enabled: old.enabled && unchanged && serviceBackendComplete(backend, values) }]
     }),
   )
-  return { identity, slots: definitions, settings, ...(previous?.legacyValues ? { legacyValues: previous.legacyValues } : {}) }
+  return {
+    identity,
+    slots: definitions,
+    settings,
+    ...(previous?.credentialIds ? { credentialIds: previous.credentialIds } : {}),
+    ...(previous?.legacyValues ? { legacyValues: previous.legacyValues } : {}),
+  }
 }
 
 export function configureServiceBackend<Slot extends InstalledServiceSlot>(state: InstalledServices<Slot>, input: unknown): InstalledServices<Slot> {
@@ -128,14 +140,18 @@ export function configureServiceBackend<Slot extends InstalledServiceSlot>(state
     )
       throw invalid()
     const retained = Object.entries(legacyValues).filter(([name]) => name !== change.field)
-    return { ...definition, ...(retained.length ? { legacyValues: Object.fromEntries(retained) } : {}) }
+    const ids = { ...state.credentialIds }
+    delete ids[JSON.stringify([null, change.field])]
+    return { ...definition, ...(state.credentialIds ? { credentialIds: ids } : {}), ...(retained.length ? { legacyValues: Object.fromEntries(retained) } : {}) }
   }
+  const credentialIds = { ...state.credentialIds }
   const slot = state.slots.find(row => row.id === change.slot),
     backend = slot?.backends.find(row => row.id === change.backend)
   if (!slot || !backend || usesDeferredPluginUpstream(slot)) throw invalid()
   const before = state.settings.find(row => row.slot === slot.id && row.backend === backend.id)
   const values: Record<string, string> = Object.assign(Object.create(null), before?.values)
-  let enabled = before?.enabled === true && serviceBackendComplete(backend, values)
+  const reference = (name: string) => credentialIds[JSON.stringify([slot.id, backend.id, name])]
+  let enabled = before?.enabled === true && serviceBackendComplete(backend, values, reference)
   const legacyValues = new Map(Object.entries(state.legacyValues ?? {}))
   const size = Object.keys(change).length
   switch (change.action) {
@@ -143,14 +159,31 @@ export function configureServiceBackend<Slot extends InstalledServiceSlot>(state
       if (size !== 4 || !change.values || typeof change.values !== 'object' || Array.isArray(change.values)) throw invalid()
       for (const [name, raw] of Object.entries(change.values)) {
         const field = backend.fields.find(row => row.name === name)
-        if (!field || typeof raw !== 'string') throw invalid()
+        if (!field) throw invalid()
+        const position = JSON.stringify([slot.id, backend.id, name])
+        if (typeof raw !== 'string') {
+          if (
+            field.type !== 'secret' ||
+            !raw ||
+            typeof raw !== 'object' ||
+            Object.keys(raw).length !== 1 ||
+            !('credentialId' in raw) ||
+            typeof raw.credentialId !== 'string' ||
+            !raw.credentialId.trim()
+          )
+            throw invalid()
+          credentialIds[position] = raw.credentialId
+          values[name] = ''
+          continue
+        }
         const value = field.type === 'secret' ? raw : raw.trim()
         if (!validServiceValue(field.type, value) || (value && !value.trim())) throw invalid()
         if (field.type === 'secret' && !value) continue
+        delete credentialIds[position]
         if (value) values[name] = value
         else delete values[name]
       }
-      enabled &&= serviceBackendComplete(backend, values)
+      enabled &&= serviceBackendComplete(backend, values, reference)
       break
     case 'clear':
     case 'adopt-legacy': {
@@ -158,11 +191,16 @@ export function configureServiceBackend<Slot extends InstalledServiceSlot>(state
       const field = backend.fields.find(row => row.name === change.field && row.type === 'secret')
       if (!field) throw invalid()
       if (change.action === 'clear') {
+        delete credentialIds[JSON.stringify([slot.id, backend.id, field.name])]
         delete values[field.name]
         enabled = false
       } else {
         const retained = legacyValues.get(field.name)
         if (!retained || !validServiceValue('secret', retained)) throw invalid()
+        const formerId = credentialIds[JSON.stringify([null, field.name])]
+        const position = JSON.stringify([slot.id, backend.id, field.name])
+        if (formerId) credentialIds[position] = formerId
+        else delete credentialIds[position]
         values[field.name] = retained
         const unconfiguredTarget = state.slots.some(otherSlot =>
           otherSlot.backends.some(otherBackend => {
@@ -171,12 +209,15 @@ export function configureServiceBackend<Slot extends InstalledServiceSlot>(state
             return !state.settings.find(row => row.slot === otherSlot.id && row.backend === otherBackend.id)?.values[field.name]
           }),
         )
-        if (!unconfiguredTarget) legacyValues.delete(field.name)
+        if (!unconfiguredTarget) {
+          legacyValues.delete(field.name)
+          delete credentialIds[JSON.stringify([null, field.name])]
+        }
       }
       break
     }
     case 'enable':
-      if (size !== 3 || !serviceBackendComplete(backend, values)) throw invalid()
+      if (size !== 3 || !serviceBackendComplete(backend, values, reference)) throw invalid()
       enabled = true
       break
     case 'disable':
@@ -187,10 +228,12 @@ export function configureServiceBackend<Slot extends InstalledServiceSlot>(state
       throw invalid()
   }
   const exclusive = change.action === 'enable' && ('binding' in slot || ('selector' in backend && backend.selector?.kind === 'environment'))
-  const { legacyValues: previousLegacy, ...configuration } = state
+  const { legacyValues: previousLegacy, credentialIds: previousIds, ...configuration } = state
   void previousLegacy
+  void previousIds
   return {
     ...configuration,
+    ...(Object.keys(credentialIds).length ? { credentialIds } : {}),
     ...(legacyValues.size ? { legacyValues: Object.fromEntries(legacyValues) } : {}),
     settings: [
       ...state.settings.filter(row => row !== before).map(row => (exclusive && row.slot === slot.id ? { ...row, enabled: false } : row)),
@@ -229,14 +272,17 @@ export function installedServiceView(state: InstalledServices, personalJsonField
         backends: slot.backends.map(backend => {
           const settings = state.settings.find(row => row.slot === slot.id && row.backend === backend.id)
           const values = settings?.values ?? {}
+          const reference = (name: string) => state.credentialIds?.[JSON.stringify([slot.id, backend.id, name])]
+          const complete = serviceBackendComplete(backend, values, reference)
           return {
             id: backend.id,
             label: backend.label,
-            enabled: settings?.enabled === true && serviceBackendComplete(backend, values),
-            complete: serviceBackendComplete(backend, values),
+            enabled: settings?.enabled === true && complete,
+            complete,
             fields: backend.fields.map(field => ({
               ...field,
-              configured: Object.hasOwn(values, field.name) && Boolean(values[field.name]),
+              ...(reference(field.name) ? { credentialId: reference(field.name) } : {}),
+              configured: Object.hasOwn(values, field.name) && Boolean(values[field.name] || reference(field.name)),
               ...(field.type === 'secret' ? {} : { value: Object.hasOwn(values, field.name) ? values[field.name]! : '' }),
             })),
           }
@@ -274,8 +320,10 @@ export function disableInstalledServiceBackends<Slot extends InstalledServiceSlo
 }
 
 export function resetInstalledServiceBackends<Slot extends InstalledServiceSlot>(state: InstalledServices<Slot>): InstalledServices<Slot> {
+  const { credentialIds, ...definition } = state
+  void credentialIds
   return {
-    ...state,
+    ...definition,
     settings: state.settings.map(row => {
       const backend = state.slots.find(slot => slot.id === row.slot)?.backends.find(backend => backend.id === row.backend)
       return backend?.fields.some(field => field.type === 'secret' && Object.hasOwn(row.values, field.name)) ? { ...row, enabled: false } : row

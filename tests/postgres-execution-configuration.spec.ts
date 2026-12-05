@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { configureServiceBackend, installServiceDefinition } from '../src/domain/installed-services.js'
+import { PostgresPlatformCredentials } from '../src/adapters/postgres-platform-credentials.js'
 import { PostgresExecutionConfigurations } from '../src/adapters/postgres-execution-configurations.js'
 import { openTestDatabase } from './support/community-application.js'
 import { PostgresRuntimeDependencyStore } from '../src/adapters/postgres-runtime-dependencies.js'
@@ -366,6 +368,70 @@ it('retains a stable execution revision across a reopen and changes it when the 
     expect(await reopened.revision('skill:example')).not.toBe(revision)
   } finally {
     await Promise.all([database.close(), other.close()])
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('resolves a skill variable on each read and removes its reference with its owner', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'execution-reference-'))
+  const database = await openTestDatabase(root)
+  try {
+    const credentials = new PostgresPlatformCredentials(database)
+    const credential = await credentials.create({ name: 'Task credential', notes: '', secret: 'initial-fixture' })
+    const store = new PostgresExecutionConfigurations(database)
+    await seedExecutionOwners(database, ['skill:task'])
+    await store.initialize()
+    await store.save('skill:task', {
+      enabled: true,
+      commands: [{ command: 'script', blocked: [] }],
+      variables: [
+        { name: 'KEY', secret: true, credentialId: credential.id, value: '' },
+        { name: 'PEM', secret: true, value: 'first\nsecond' },
+      ],
+    })
+    expect((await store.get('skill:task'))?.variables[0]?.value).toBe('initial-fixture')
+    expect((await credentials.get(credential.id)).references).toEqual([{ ownerKind: 'skill-execution', ownerKey: 'skill:task', slotKey: 'KEY' }])
+    expect(await database.query("SELECT name FROM dsh_phalanx.execution_variables WHERE owner='skill:task'")).toEqual([{ name: 'PEM' }])
+    await credentials.change(credential.id, { action: 'rotate', revision: 1, secret: 'rotated-fixture' }, () => {})
+    expect((await store.get('skill:task'))?.variables.map(v => v.value)).toEqual(['rotated-fixture', 'first\nsecond'])
+    const previous = (await store.get('skill:task'))!
+    const service = installServiceDefinition({ id: 'suite', version: '1' }, [
+      {
+        id: 'chat',
+        commands: ['script'],
+        label: { en: 'Chat', 'zh-CN': '对话' },
+        backends: [{ id: 'provider', label: { en: 'API', 'zh-CN': '接口' }, fields: [{ name: 'KEY', type: 'secret', required: true }] }],
+      },
+    ])!
+    const change = configureServiceBackend(service, { action: 'save', slot: 'chat', backend: 'provider', values: { KEY: { credentialId: credential.id } } })
+    await store.save('skill:task', { ...previous, services: change })
+    const hydrated = (await store.get('skill:task'))!
+    expect(hydrated.services?.settings[0]?.values.KEY).toBe('rotated-fixture')
+    expect((await credentials.get(credential.id)).referenceCount).toBe(2)
+    await credentials.change(credential.id, { action: 'rotate', revision: 2, secret: 'latest-fixture' }, () => {})
+    expect((await store.get('skill:task'))?.services?.settings[0]?.values.KEY).toBe('latest-fixture')
+    const cleared = configureServiceBackend(hydrated.services!, { action: 'clear', slot: 'chat', backend: 'provider', field: 'KEY', confirmed: true })
+    await store.save('skill:task', { ...hydrated, services: cleared })
+    expect((await credentials.get(credential.id)).referenceCount).toBe(1)
+    const admin = new ExecutionAdministration(
+      { get: async () => undefined },
+      { get: id => ({ id, version: '1' }), owns: async () => true },
+      store,
+      async () => {},
+    )
+    const owned = (await store.get('skill:task'))!
+    await store.save('skill:task', { ...owned, suiteOrigin: 'suite:task' })
+    const snapshot = (await admin.suiteOwnedSnapshot('suite:task', 'skill:task'))!
+    await admin.updateSuiteExecution('suite:task', 'skill:task', { commands: owned.commands, variables: ['KEY'], runtimeDependencies: [] })
+    expect((await store.get('skill:task'))?.variables.find(row => row.name === 'KEY')?.credentialId).toBe(credential.id)
+    await admin.restoreSuiteUpdate('suite:task', snapshot)
+    expect((await store.get('skill:task'))?.variables[0]).toMatchObject({ credentialId: credential.id, value: 'latest-fixture' })
+    await admin.detachSuiteExecution('suite:task', 'skill:task')
+    expect((await credentials.get(credential.id)).referenceCount).toBe(1)
+    await store.remove('skill:task')
+    expect((await credentials.get(credential.id)).references).toEqual([])
+  } finally {
+    await database.close()
     await rm(root, { recursive: true, force: true })
   }
 })

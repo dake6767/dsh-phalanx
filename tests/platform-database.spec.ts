@@ -1,3 +1,4 @@
+import { PLATFORM_SCHEMAS } from '../src/adapters/platform-schema-registry.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -376,16 +377,13 @@ it('preserves the password, session epoch and space when opening a predecessor a
   const security = { masterKeyPath, registry: secrets.registry() }
   secrets.close()
   const connection = postgresConnection()
-  const previous = new PlatformDatabase(connection, security),
+  const core = PLATFORM_SCHEMAS[0]!
+  const previous = new PlatformDatabase(connection, security, [{ ...core, migrations: core.migrations.filter(migration => migration.version <= 27) }]),
     upgraded = new PlatformDatabase(connection, security)
   try {
     await previous.initialize()
     const accounts = new PostgresCommunityAccountStore(previous)
     const original = await accounts.createFirstAdmin({ username: 'admin', password: 'existing', email: '' })
-    await previous.transaction(async sql => {
-      await sql.query('ALTER TABLE dsh_phalanx.accounts ALTER COLUMN password_hash SET NOT NULL')
-      await sql.query('DELETE FROM dsh_phalanx.schema_migrations WHERE version=28')
-    })
     await previous.close()
     await upgraded.initialize()
     const current = new PostgresCommunityAccountStore(upgraded)

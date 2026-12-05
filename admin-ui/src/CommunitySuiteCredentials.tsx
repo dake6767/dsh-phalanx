@@ -1,8 +1,9 @@
+import type { SuiteCredentialUpdates, SuiteCredentialValue } from '../../src/domain/suite-catalog'
+import CommunitySkillCredentialField from './CommunitySkillCredentialField'
 import { useEffect, useState } from 'react'
 import type { CommunitySuiteCatalogEntryView, CommunitySuiteInstallView } from '../../src/domain/admin-contract'
 import { saveCommunitySuiteCredentials } from './community-api'
-import CommunityField from './CommunityField'
-import { filledCredentials } from './community-suite-credentials'
+import { sameCredential } from './community-suite-credentials'
 import { Button } from '@heroui/react/button'
 import { usePlatformLanguage } from './CommunityLanguage'
 import CommunityMessage from './CommunityMessage'
@@ -22,11 +23,19 @@ export default function CommunitySuiteCredentials({
   const configured = installation.execution?.configuredVariables ?? []
   const names = installation.execution?.variables ?? []
   const { t, locale, errorText } = usePlatformLanguage()
-  const [values, setValues] = useState<Readonly<Record<string, string>>>({})
+  const [values, setValues] = useState<SuiteCredentialUpdates>({})
   const [error, setError] = useState<unknown>()
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  const filled = filledCredentials(values)
+  const original = (name: string): SuiteCredentialValue =>
+    installation.execution?.credentialIds?.[name] ? { credentialId: installation.execution.credentialIds[name]! } : ''
+  const filled = Object.fromEntries(
+    Object.entries(values).filter(([name, value]) =>
+      value === null
+        ? configured.includes(name)
+        : !sameCredential(original(name), value) && (typeof value === 'string' ? Boolean(value.trim()) : Boolean(value.credentialId)),
+    ),
+  )
   const dirty = Object.keys(filled).length > 0
   useEffect(() => {
     const key = JSON.stringify(['legacy', entry.id])
@@ -63,12 +72,12 @@ export default function CommunitySuiteCredentials({
       )}
       {error !== undefined ? <CommunityMessage role="alert" status="danger" title={errorText(error)} /> : null}
       {names.map(name => (
-        <CommunityField
+        <CommunitySkillCredentialField
           key={name}
           label={name}
-          type="password"
-          autoComplete="new-password"
-          value={values[name] ?? ''}
+          value={values[name] ?? original(name)}
+          cleared={values[name] === null}
+          onClear={installation.execution?.optionalVariables?.includes(name) ? () => setValues(current => ({ ...current, [name]: null })) : undefined}
           onChange={value => setValues(current => ({ ...current, [name]: value }))}
           disabled={busy}
           description={

@@ -171,9 +171,8 @@ export async function assertRetainedUpgradeAfter(input: {
   const administratorGroup = groups.find(row => row.kind === 'admin')!
   const administratorSkills = await get(`groups/${administratorGroup.id}/skills`)
   expect(administratorSkills).toEqual(beforeAdministratorSkills)
-  // These fixtures configure no skill execution secrets. The new display flag
-  // is false; every previously returned field must still match exactly.
-  expect(await get('skills')).toEqual(beforeSkills.map(skill => ({ ...skill, hasPlatformCredential: false })))
+  // Older baselines omit the credential indicator. Preserve each reported value when present.
+  expect(await get('skills')).toEqual(beforeSkills.map(skill => ({ ...skill, hasPlatformCredential: skill.hasPlatformCredential ?? false })))
   expect(await get(`groups/${groupId}/skills`)).toEqual(beforeSkillGrants)
   assertRetainedSkillPacks(beforePacks, await get('skill-packs'))
   expect(await (await member.request.get(origin + '/market/api/skill-packs')).json()).toEqual(beforePackSelections)

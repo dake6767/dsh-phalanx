@@ -120,6 +120,10 @@ export function mcpCredentialTarget(service: {
 type McpCredentials = Pick<McpService, 'credential' | 'credentials'>
 const credentialTemplate = /\{credential(?::([A-Za-z][A-Za-z0-9_-]{0,63}))?\}/gu
 
+export function mcpTemplateCredentialNames(rows: readonly CommunityMcpTemplate[]) {
+  return rows.flatMap(row => Array.from(row.value.matchAll(credentialTemplate), match => match[1]).filter((name): name is string => name !== undefined))
+}
+
 function mcpCredentialValue(service: McpCredentials, name: string | undefined): string {
   if (name === undefined) return service.credential ?? ''
   return service.credentials && Object.hasOwn(service.credentials, name) ? service.credentials[name]! : ''
@@ -139,7 +143,10 @@ export function mcpTemplateValue(value: string, service: McpCredentials): string
 }
 export function mcpSecrets(
   service: Partial<
-    Pick<McpService, 'credential' | 'credentials' | 'headers' | 'query' | 'run' | 'url' | 'catalogUpdate' | 'protectedValues' | 'protectedCredentials'>
+    Pick<
+      McpService,
+      'credential' | 'credentials' | 'headers' | 'query' | 'run' | 'url' | 'catalogUpdate' | 'protectedValues' | 'rotationMasks' | 'protectedCredentials'
+    >
   >,
 ): readonly string[] {
   const templates = [...(service.headers ?? []), ...(service.query ?? []), ...(service.run?.env ?? [])]
@@ -156,6 +163,7 @@ export function mcpSecrets(
         ...Object.values(service.credentials ?? {}),
         ...(service.protectedValues ?? []),
         ...(service.protectedCredentials ?? []),
+        ...(service.rotationMasks ?? []),
         ...query,
         ...templates.flatMap(row => [row.value, service.run ? mcpTemplateValue(row.value, service) : (mcpRemoteTemplate(row.value, service) ?? '')]),
         ...(service.catalogUpdate?.candidate ? mcpSecrets(service.catalogUpdate.candidate) : []),

@@ -93,7 +93,7 @@ export class McpCatalogOperations {
     actor: CommunityAccountActor,
     input: import('../domain/admin-contract.js').CommunityMcpCatalogUpdateInput,
   ): Promise<{ name: string; pending: boolean }> {
-    if (!input || Object.keys(input).some(key => !['name', 'version', 'requestId', 'credential', 'contentHash'].includes(key)))
+    if (!input || Object.keys(input).some(key => !['name', 'version', 'requestId', 'credential', 'credentialId', 'contentHash'].includes(key)))
       throw new BusinessRuleError('invalid', 'Invalid MCP catalog input.', 'mcp-service-invalid')
     const presets = await this.presetsForRequest(actor, input.requestId)
     let operation: { name: string; pending: boolean } | undefined
@@ -124,11 +124,14 @@ export class McpCatalogOperations {
           name = `p-update-${generation}`
         if (state.services.some(row => row.name === name))
           throw new BusinessRuleError('conflict', 'This MCP service name is already in use.', 'mcp-name-conflict')
+        const reuse = input.credential === undefined && input.credentialId === undefined && reusableMcpCatalogCredential(previous, preset)
+        const credentialId = input.credentialId ?? (reuse ? previous.credentialId : undefined)
         const settings = catalogInput(
           {
             presetId: previous.catalog.id,
             name,
-            credential: input.credential ?? reusableMcpCatalogCredential(previous, preset) ?? '',
+            credential: input.credential ?? (credentialId ? '' : reuse || ''),
+            ...(credentialId !== undefined ? { credentialId } : {}),
             requestId: input.requestId,
           },
           [preset],
@@ -183,7 +186,7 @@ export class McpCatalogOperations {
   }
   private preparationIdentity(service: McpService): string {
     const prepared = this.runtime?.ready(service)
-    return JSON.stringify([prepared?.directory, prepared?.dependencies?.map(row => row.id)])
+    return JSON.stringify([service.generation, prepared?.directory, prepared?.dependencies?.map(row => row.id)])
   }
   async catalogUpdatePreparation(actor: CommunityAccountActor, name: string): Promise<'ready' | 'waiting'> {
     const { candidate } = await this.currentCatalogUpdate(actor, name)
@@ -217,11 +220,17 @@ export class McpCatalogOperations {
       if (update.testedPreparation !== this.preparationIdentity(candidate))
         throw new BusinessRuleError('conflict', 'MCP dependencies changed during the test.', 'mcp-test-stale')
       const selected = this.runtime?.promote?.(candidate, service) ?? candidate
-      const { credential, ...saved } = service
+      const { credential, credentialId, credentialIds, credentials, ...saved } = service
+      void credentialId
+      void credentialIds
+      void credentials
       void credential
       const next: McpService = {
         ...saved,
         ...selected,
+        ...(service.rotationMasks || selected.rotationMasks
+          ? { rotationMasks: [...new Set([...(service.rotationMasks ?? []), ...(selected.rotationMasks ?? [])])] }
+          : {}),
         name: service.name,
         display: {
           ...(selected.display?.defaults ? { defaults: selected.display.defaults } : {}),

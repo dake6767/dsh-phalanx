@@ -1,3 +1,4 @@
+import type { SuiteCredentialBatch } from '../domain/suite-catalog.js'
 import { legacyCatalogExecutionVariables } from '../domain/execution-service-environment.js'
 import { BusinessRuleError } from '../domain/business-error.js'
 import {
@@ -137,11 +138,13 @@ export interface SkillPackSuiteUpdatePort {
   suitePack(origin: string): Promise<SkillPack | undefined>
 }
 export interface ExecutionSuitePort {
-  saveSuiteCredentials(origin: string, owner: string, credentials: Readonly<Record<string, string>>): Promise<void>
+  saveSuiteCredentialBatch(origin: string, changes: SuiteCredentialBatch): Promise<void>
   suiteExecutionSnapshot(owner: string): Promise<SuiteExecutionSnapshot | undefined>
   suiteExecutionStatus(owner: string): Promise<{
     readonly enabled: boolean
     readonly variables?: readonly string[]
+    readonly credentialIds?: Readonly<Record<string, string>>
+    readonly optionalVariables?: readonly string[]
     readonly configuredVariables: readonly string[]
     readonly missingCredentials: readonly string[]
   }>

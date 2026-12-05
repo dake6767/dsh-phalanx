@@ -18,6 +18,8 @@ both exist; credential and forwarding templates are excluded. Changes require re
 
 ## Platform service settings for native plugins
 
+For manual upstreams, native service settings and plugin catalog setup, select a named platform credential in the upstream field or enter an inline key. A catalog update preserves an applicable binding. After rotation, the next gateway request or upstream test uses the new value. Publication and member instances keep their current state.
+
 A supported plugin lists configurable features under **Access settings**, such as image generation or conversation. Fill in the requested address, credential and model during installation, or skip a feature and configure it later. The catalog entry and plugin library both edit the installed settings. The plugin library works while the catalog is offline. A blank credential field keeps the saved credential. In the plugin library, expand **Advanced settings** for environment variables, entry YAML and manually managed upstreams. Installed skills use **Platform execution**. See [Skill execution](skill-execution.md#review-and-configure) for their setup.
 
 A native copy needs a verified platform delivery of the supported plugin package. The platform synchronizes the declared service settings through a supported plugin RPC or a JSON settings binding. RPC bindings can report a retry or refresh action. A JSON binding is applied at the next instance start. It updates only declared fields, preserves members' personal changes and leaves unrelated settings in place. A failed or unsupported binding is shown in Platform Apps. Members can keep using personal settings in their own plugin.
@@ -210,6 +212,9 @@ it also verified removal of forged authentication, tenant and cookie headers.
 The platform does not rewrite URLs in upstream responses.
 
 ## MCP services
+
+
+In a remote or shared-run service, choose a credential separately for each named slot. The same picker is available in the pasted JSON preview and the MCP catalog. An update can reuse the saved credential when its HTTPS origin and slot binding match. Both the active and pending configurations count as references. Rotation retires affected shared runners. The next call starts a runner with the new value, and responses continue to mask previously used values.
 
 MCP services provide tool definitions to the agent. They are managed separately from
 plugins in **MCP library**. Adding a service does not grant or publish it.

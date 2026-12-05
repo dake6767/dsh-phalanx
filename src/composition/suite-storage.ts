@@ -1,3 +1,4 @@
+import { platformCredentialRules } from '../domain/platform-credential.js'
 import { PostgresSuiteLocks } from '../adapters/postgres-suite-locks.js'
 import { PostgresPluginLibraryStore } from '../adapters/postgres-plugin-library.js'
 import { PostgresPluginGrants } from '../adapters/postgres-plugin-grants.js'
@@ -19,7 +20,7 @@ import { PostgresRuntimeReferences } from '../adapters/postgres-runtime-referenc
 import type { SuiteRepositories } from '../ports/suite-unit-of-work.js'
 
 /** External preparation finishes before this shared transaction is opened. */
-export function createSuiteStorage(database: PlatformDatabase) {
+export function createSuiteStorage(database: PlatformDatabase, rules = platformCredentialRules) {
   return {
     expertReferences: new PostgresExpertReferences(database),
     installs: new PostgresCatalogInstalls(database),
@@ -29,8 +30,8 @@ export function createSuiteStorage(database: PlatformDatabase) {
       plugins: tx => new PostgresPluginLibraryStore(tx),
       pluginGrants: tx => new PostgresPluginGrants(tx),
       pluginSelections: tx => new PostgresPluginSelections(tx),
-      pluginAccess: tx => new PostgresPluginAccessStore(tx),
-      pluginUpstreams: tx => new PostgresPluginUpstreams(tx),
+      pluginAccess: tx => new PostgresPluginAccessStore(tx, rules),
+      pluginUpstreams: tx => new PostgresPluginUpstreams(tx, rules),
       accounts: tx => new PostgresContributionActors(tx),
       library: tx => new PostgresSkillLibraryStore(tx),
       packs: tx => ({
@@ -40,7 +41,7 @@ export function createSuiteStorage(database: PlatformDatabase) {
       }),
       grants: tx => new PostgresSkillAssignments(tx, 'skills', 'grants'),
       selections: tx => new PostgresSkillAssignments(tx, 'skills', 'selections'),
-      execution: tx => new PostgresExecutionConfigurations(tx),
+      execution: tx => new PostgresExecutionConfigurations(tx, rules),
       runtime: tx => new PostgresRuntimeDependencyStore(tx),
       expertReferences: tx => new PostgresExpertReferences(tx),
       runtimeReferences: tx => new PostgresRuntimeReferences(tx),

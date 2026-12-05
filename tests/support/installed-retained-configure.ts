@@ -19,6 +19,7 @@ export async function configureRetainedUpgrade(
     executionTrialTimeout: number
     trialEvidence: string | undefined
     redact: (text: string) => string
+    checkInlineSkill: boolean
     upstream: string
   },
 ) {
@@ -81,7 +82,14 @@ export async function configureRetainedUpgrade(
         action: 'create',
         input: {
           name: 'retained-tools',
-          prepareCommand: 'mkdir bin; printf "#!/bin/sh\\necho retained\\n" > bin/retained; chmod +x bin/retained',
+          prepareCommand: [
+            'mkdir bin; printf "#!/bin/sh\\necho retained\\n" > bin/retained; chmod +x bin/retained',
+            ...(input.checkInlineSkill
+              ? [
+                  "printf '%s\\n' '#!/bin/sh' '[ \"$RETAINED_TEST_KEY\" = fictional-upgrade-skill-key ] || exit 1' 'echo retained' > bin/retained-credential-check; chmod +x bin/retained-credential-check",
+                ]
+              : []),
+          ].join(' && '),
           pathDirectories: ['bin'],
           checkCommand: 'retained',
         },

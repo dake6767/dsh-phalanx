@@ -144,7 +144,7 @@ export class SuiteRetirement {
           void suiteResourceEnvironment
           void suiteResourceBindings
           void catalogReplacement
-          const services = await rows.pluginAccess.installedServices?.(row.packageName)
+          const services = await rows.pluginAccess.installedServices?.(row.packageName, 'configuration')
           if (services)
             await rows.pluginAccess.saveInstalledServices?.(row.packageName, origin, disableInstalledServiceBackends(services.configuration), services.revision)
           void installDefaults

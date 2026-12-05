@@ -1,3 +1,4 @@
+import { credentialLabel } from '../../src/domain/platform-credential-contract'
 import { pluginStageLabels } from './community-plugin-stage'
 import { useState } from 'react'
 import { Button } from '@heroui/react/button'
@@ -120,6 +121,13 @@ export default function CommunityPluginPublication({
             )}
           </p>
           {confirmation.plugin.hasPlatformCredential ? <p>{t('All members can use the platform credentials through this resource.')}</p> : null}
+          {confirmation.published && confirmation.plugin.linkedCredentials?.length ? (
+            <ul>
+              {confirmation.plugin.linkedCredentials.map(row => (
+                <li key={row.name}>{credentialLabel(row)}</li>
+              ))}
+            </ul>
+          ) : null}
           {!confirmation.published ? <p>{consequences(confirmation.plugin)}</p> : null}
           {!confirmation.published ? <p>{t('Republishing does not restore removed member selections.')}</p> : null}
         </CommunityDialog>

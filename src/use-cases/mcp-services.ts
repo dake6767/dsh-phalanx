@@ -127,7 +127,7 @@ export class McpServices implements MemberMcpPort {
   }
   private prepared(services: readonly McpService[]): readonly McpService[] {
     return services.flatMap(service => {
-      if (service.configurationRequired) return []
+      if (service.configurationRequired || service.unreadableCredentialIds?.length) return []
       if (service.catalog && service.catalog.status !== 'ready') return []
       const prepared = this.runtime?.ready(service)
       return !service.run ? [service] : prepared ? [{ ...service, prepared }] : []
@@ -271,6 +271,8 @@ export class McpServices implements MemberMcpPort {
       await this.runtime?.validateReferences?.(merged.run, previous?.run)
       const connectionChanged =
         !previous ||
+        merged.credentialId !== previous.credentialId ||
+        JSON.stringify(merged.credentialIds ?? {}) !== JSON.stringify(previous.credentialIds ?? {}) ||
         JSON.stringify(merged.run) !== JSON.stringify(previous.run ?? null) ||
         JSON.stringify(merged.credentials) !== JSON.stringify(previous.credentials ?? {}) ||
         previous.url !== merged.url ||
@@ -282,6 +284,8 @@ export class McpServices implements MemberMcpPort {
       // The catalog locks the target and binding. Updating its optional key leaves a tested service available.
       const recheck = connectionChanged && !(previous?.catalog?.credentialOptional && previous.catalog.status === 'ready' && !previous.run)
       const previousFields = { ...previous }
+      delete previousFields.credentialId
+      delete previousFields.credentialIds
       delete previousFields.protectedValues
       delete previousFields.protectedCredentials
       if (!previous?.catalog) delete previousFields.configurationRequired
@@ -291,6 +295,8 @@ export class McpServices implements MemberMcpPort {
         ...(merged.protectedCredentials?.length ? { protectedCredentials: merged.protectedCredentials } : {}),
         ...(previous?.catalogUpdate?.candidate ? { catalogUpdate: { ...previous.catalogUpdate, candidate: undefined, status: 'failed' as const } } : {}),
         run: merged.run ?? null,
+        ...(merged.credentialId ? { credentialId: merged.credentialId } : {}),
+        ...(merged.credentialIds ? { credentialIds: merged.credentialIds } : {}),
         credentials: merged.credentials ?? {},
         required: merged.required ?? previous?.required ?? false,
         published: previous?.published ?? false,
@@ -364,6 +370,7 @@ export class McpServices implements MemberMcpPort {
     const rows = (await this.store.read()).services
     const service = rows.find(row => row.name === name) ?? rows.find(row => row.catalogUpdate?.candidate?.name === name)?.catalogUpdate?.candidate
     if (!service) throw new BusinessRuleError('missing', 'MCP service was not found', 'not-found')
+    if (service.unreadableCredentialIds?.length) throw new BusinessRuleError('conflict', 'Replace the unreadable MCP credential.', 'mcp-runtime-not-ready')
     if (service.configurationRequired)
       throw new BusinessRuleError('conflict', 'Reconfigure this MCP service after the platform secret reset.', 'mcp-runtime-not-ready')
     const prepared = this.runtime?.ready(service)

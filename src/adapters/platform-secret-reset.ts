@@ -34,13 +34,18 @@ export async function resetPlatformDatabaseSecrets(
     if (!isDeepStrictEqual(current, oldRegistry)) throw Error('The platform key registry changed before reset')
     const providers = await database.query<{ id: string }>('SELECT id FROM dsh_phalanx.shared_model_providers')
     for (const provider of providers)
-      await database.query('UPDATE dsh_phalanx.shared_model_providers SET api_key=$2 WHERE id=$1', [
+      await database.query("UPDATE dsh_phalanx.shared_model_providers SET api_key=$2,configuration=configuration-'credentialId' WHERE id=$1", [
         provider.id,
         JSON.stringify(secrets.encrypt({ table: 'shared_model_providers', recordId: provider.id, field: 'api_key' }, '')),
       ])
     await database.query('UPDATE dsh_phalanx.shared_model_settings SET revision=revision+1 WHERE id=1')
     const [searchSettings] = await database.query<{ present: string | null }>("SELECT to_regclass('dsh_phalanx.platform_search_settings')::text AS present")
-    if (searchSettings?.present)
+    const [credentials] = await database.query<{ present: string | null }>("SELECT to_regclass('dsh_phalanx.platform_credentials')::text AS present")
+    if (credentials?.present) {
+      await database.query('UPDATE dsh_phalanx.platform_search_settings SET enabled=false,api_key=NULL,credential_id=NULL,revision=revision+1 WHERE id=1')
+      await database.query('DELETE FROM dsh_phalanx.platform_credential_references')
+      await database.query('DELETE FROM dsh_phalanx.platform_credentials')
+    } else if (searchSettings?.present)
       await database.query('UPDATE dsh_phalanx.platform_search_settings SET enabled=false,api_key=NULL,revision=revision+1 WHERE id=1')
     await database.query('DELETE FROM dsh_phalanx.session_signing_key')
     await database.query('DELETE FROM dsh_phalanx.model_access_tokens')
@@ -76,7 +81,34 @@ export async function resetPlatformDatabaseSecrets(
       'SELECT owner,configuration FROM dsh_phalanx.execution_configurations',
     )
     for (const { owner, configuration } of executions) {
-      const next = configuration.services ? { ...configuration, services: resetInstalledServiceBackends(configuration.services) } : configuration
+      if (configuration.services?.credentialIds) {
+        for (const position of Object.keys(configuration.services.credentialIds)) {
+          const name = 'service/' + position
+          const empty = secrets.encrypt({ table: 'execution_variables', recordId: JSON.stringify([owner, name]), field: 'value' }, '')
+          await database.query(
+            'INSERT INTO dsh_phalanx.execution_variables(owner,name,value) VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET value=EXCLUDED.value',
+            [owner, name, JSON.stringify(empty)],
+          )
+        }
+      }
+      const resetVariables = []
+      for (const variable of configuration.variables) {
+        if (!variable.credentialId) {
+          resetVariables.push(variable)
+          continue
+        }
+        const value = secrets.encrypt({ table: 'execution_variables', recordId: JSON.stringify([owner, variable.name]), field: 'value' }, '')
+        await database.query(
+          'INSERT INTO dsh_phalanx.execution_variables(owner,name,value) VALUES($1,$2,$3) ON CONFLICT(owner,name) DO UPDATE SET value=EXCLUDED.value',
+          [owner, variable.name, JSON.stringify(value)],
+        )
+        resetVariables.push({ name: variable.name, secret: true })
+      }
+      const next = {
+        ...configuration,
+        variables: resetVariables,
+        ...(configuration.services ? { services: resetInstalledServiceBackends(configuration.services) } : {}),
+      }
       await database.query('UPDATE dsh_phalanx.execution_configurations SET revision=$2,configuration=$3 WHERE owner=$1', [
         owner,
         randomUUID(),

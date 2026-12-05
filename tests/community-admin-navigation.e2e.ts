@@ -45,6 +45,7 @@ it('keeps management addresses, appearance and mobile navigation accessible acro
   await page.getByRole('radio', { name: 'Light', exact: true }).click()
   for (const [path, title] of [
     ['groups', 'Group management'],
+    ['credentials', 'Platform credentials'],
     ['models', 'Model management'],
     ['settings', 'System settings'],
     ['accounts', 'Account management'],

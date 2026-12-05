@@ -1,3 +1,4 @@
+import CommunityCredentialPicker, { type CredentialSelection } from './CommunityCredentialPicker'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@heroui/react/button'
 import type { CommunityMcpCatalogUpdatePreview, CommunityMcpSettings } from '../../src/domain/admin-contract'
@@ -21,6 +22,7 @@ export default function CommunityMcpUpdate({
     id = useId()
   const [preview, setPreview] = useState<CommunityMcpCatalogUpdatePreview>(),
     [credential, setCredential] = useState(''),
+    [source, setSource] = useState<CredentialSelection>({ mode: 'inline' }),
     [error, setError] = useState<unknown>(),
     [busy, setBusy] = useState(false)
   const [requestId] = useState(communityRequestId),
@@ -35,7 +37,7 @@ export default function CommunityMcpUpdate({
     return () => controller.abort()
   }, [service.name])
   const submit = async () => {
-    if (!preview || pending.current || (preview.credentialRequired && !credential.trim())) return
+    if (!preview || pending.current || (source.mode === 'reference' ? !source.id : preview.credentialRequired && !credential.trim())) return
     pending.current = true
     setBusy(true)
     setError(undefined)
@@ -45,7 +47,7 @@ export default function CommunityMcpUpdate({
         version: preview.version,
         requestId,
         ...(preview.contentHash ? { contentHash: preview.contentHash } : {}),
-        ...(credential.trim() ? { credential } : {}),
+        ...(source.mode === 'reference' ? { credentialId: source.id } : source.mode === 'none' ? { credential: '' } : credential.trim() ? { credential } : {}),
       })
       setCredential('')
       onStarted(rows)
@@ -68,7 +70,11 @@ export default function CommunityMcpUpdate({
           <Button variant="tertiary" isDisabled={busy} onPress={onClose}>
             {t('Cancel')}
           </Button>
-          <Button type="submit" form={id} isDisabled={busy || !preview || (preview.credentialRequired && !credential.trim())}>
+          <Button
+            type="submit"
+            form={id}
+            isDisabled={busy || !preview || (source.mode === 'reference' ? !source.id : preview.credentialRequired && !credential.trim())}
+          >
             {t('Validate and update')}
           </Button>
         </>
@@ -100,22 +106,32 @@ export default function CommunityMcpUpdate({
             </section>
           ))}
           {preview.credentialRequired || preview.credentialOptional ? (
-            <CommunityField
-              label={t('Platform credential')}
-              type="password"
-              value={credential}
-              onChange={setCredential}
-              required={preview.credentialRequired}
+            <CommunityCredentialPicker
               disabled={busy}
-              autoComplete="new-password"
-              description={
-                preview.credentialWillBeDropped
-                  ? t('The saved credential cannot be reused with the updated connection. Leave blank to continue without it.')
-                  : preview.credentialOptional
-                    ? t(service.credentialConfigured ? 'Leave blank to keep the saved credential.' : 'Leave blank to continue without a credential.')
-                    : undefined
-              }
-            />
+              allowNone={Boolean(preview.credentialOptional)}
+              selection={source}
+              onChange={next => {
+                setSource(next)
+                setCredential('')
+              }}
+            >
+              <CommunityField
+                label={t('Platform credential')}
+                type="password"
+                value={credential}
+                onChange={setCredential}
+                required={preview.credentialRequired}
+                disabled={busy}
+                autoComplete="new-password"
+                description={
+                  preview.credentialWillBeDropped
+                    ? t('The saved credential cannot be reused with the updated connection. Leave blank to continue without it.')
+                    : preview.credentialOptional
+                      ? t(service.credentialConfigured ? 'Leave blank to keep the saved credential.' : 'Leave blank to continue without a credential.')
+                      : undefined
+                }
+              />
+            </CommunityCredentialPicker>
           ) : null}
         </form>
       )}

@@ -41,8 +41,11 @@ function configureInstallServices(state: InstalledServices<CatalogPluginServiceS
   let configured = state
   for (const { slot, backend, values } of services ?? []) {
     const definition = configured?.slots.find(row => row.id === slot)?.backends.find(row => row.id === backend)
-    if (!configured || !definition || !serviceBackendComplete(definition, values)) throw invalidRequest()
+    if (!configured || !definition) throw invalidRequest()
     configured = configureServiceBackend(configured, { slot, backend, values, action: 'save' })
+    const saved = configured.settings.find(row => row.slot === slot && row.backend === backend)
+    if (!saved || !serviceBackendComplete(definition, saved.values, name => configured?.credentialIds?.[JSON.stringify([slot, backend, name])]))
+      throw invalidRequest()
   }
   return configured
 }

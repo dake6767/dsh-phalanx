@@ -40,3 +40,11 @@ it('explains native build-script refusals in the selected language', () => {
   expect(platformError('en', failure)).toContain('build scripts')
   expect(platformError('zh-CN', failure)).toContain('构建脚本')
 })
+
+it('shows the credential format requirement and its reference in both languages', () => {
+  const locations = 'platform-search / platform / apiKey'
+  const params = { requirements: 'Use visible ASCII.', requirementsZh: '请使用可见 ASCII 字符。', locations }
+  const failure = { code: 'platform-credential-format', error: '', params }
+  expect(platformError('en', failure)).toBe(`Use visible ASCII. ${locations}`)
+  expect(platformError('zh-CN', failure)).toBe(`请使用可见 ASCII 字符。 引用位置：${locations}`)
+})

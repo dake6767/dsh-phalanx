@@ -24,8 +24,21 @@ export async function suiteInstallView(
         )
       : []
   const missing = [...new Set(executions.flatMap(row => row.missingCredentials))]
+  // Only show a saved choice when every participating owner of that variable uses the same reference.
+  const credentialIds = Object.fromEntries(
+    [...new Set(executions.flatMap(row => Object.keys(row.credentialIds ?? {})))].flatMap(name => {
+      const ids = new Set(executions.filter(row => row.variables?.includes(name)).map(row => row.credentialIds?.[name]))
+      const [id] = ids
+      return ids.size === 1 && id ? [[name, id]] : []
+    }),
+  )
+  const optionalVariables = [...new Set(executions.flatMap(row => row.optionalVariables ?? []))].filter(name =>
+    executions.every(row => !row.variables?.includes(name) || row.optionalVariables?.includes(name)),
+  )
   const execution = executions.length
     ? {
+        ...(Object.keys(credentialIds).length ? { credentialIds } : {}),
+        ...(optionalVariables.length ? { optionalVariables } : {}),
         enabled: executions.every(row => row.enabled),
         variables: [...new Set(executions.flatMap(row => row.variables ?? []))],
         configuredVariables: [...new Set(executions.flatMap(row => row.configuredVariables))],

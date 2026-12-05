@@ -1,3 +1,10 @@
+export type {
+  PlatformCredentialReference,
+  PlatformCredentialSummary,
+  PlatformCredentialDetail,
+  PlatformCredentialInput,
+  PlatformCredentialChange,
+} from './platform-credential-contract.js'
 import type { CommunityErrorCode } from './admin-error-contract.js'
 import type { DownloadSourcePreset, DownloadSourceSelection, DownloadSourceValues } from './download-source.js'
 /** Single management wire contract for the server and browser. Types only. */
@@ -52,11 +59,12 @@ export type PlatformVoiceSettingsChange = {
 export interface PlatformSearchSettingsView {
   readonly revision: number
   readonly enabled: boolean
+  readonly credentialId?: string
   readonly hasKey: boolean
 }
 
 export type PlatformSearchSettingsChange =
-  | { readonly action: 'save'; readonly revision: number; readonly enabled: boolean; readonly apiKey?: string }
+  | { readonly action: 'save'; readonly revision: number; readonly enabled: boolean; readonly apiKey?: string; readonly credentialId?: string }
   | { readonly action: 'clear'; readonly revision: number }
 
 export interface CommunitySessionInfo {
@@ -126,6 +134,7 @@ export interface CommunityProviderInput {
   readonly baseUrl: string
   readonly apiFormat: CommunityProviderProtocol
   readonly apiKey?: string
+  readonly credentialId?: string
   readonly enabled: boolean
   /** An omitted input keeps older management clients compatible; the server reuses the stored row's declaration, or the known model default for a new row. */
   readonly models: readonly {

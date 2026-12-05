@@ -9,12 +9,14 @@ import type { McpSharedActivity, McpSharedProcessPort } from '../src/ports/mcp-s
 it('keeps one process per member and service, shares skill concurrency and stops revoked, rotated or idle processes', async () => {
   let now = 0,
     sweep = () => {},
-    permitted = true
+    permitted = true,
+    unreadable = false
   let service: McpService = {
     name: 'p-search',
     url: '',
     description: '',
     generation: 1,
+    credentialId: 'fixture-key',
     prepared: { directory: '/private/prepared' },
     run: { location: 'shared', command: 'search', args: [], env: [], prepareCommand: '' },
   }
@@ -55,7 +57,10 @@ it('keeps one process per member and service, shares skill concurrency and stops
         return () => {}
       },
     },
-    async () => (permitted ? service : undefined),
+    async () => {
+      if (unreadable) throw Error('fixture read unavailable')
+      return permitted ? service : undefined
+    },
     10,
   )
   runtime.start()
@@ -65,12 +70,20 @@ it('keeps one process per member and service, shares skill concurrency and stops
     expect((await runtime.connect('bob', service, false)).baseUrl).not.toBe(first.baseUrl)
     const request = { username: 'carol', owner: 'skill:search', command: 'search', argv: [], cwd: '', stdin: new Uint8Array() }
     await expect(control.run(request, new AbortController().signal, async () => 0)).rejects.toMatchObject({ code: 'concurrency' })
+    unreadable = true
+    await runtime.retireCredential('fixture-key', [{ name: service.name, generation: service.generation }])
+    expect(live.size).toBe(0)
+    unreadable = false
+    service = { ...service, generation: 2 }
+    await runtime.connect('alice', service, true)
+    await runtime.retireCredential('fixture-key', [{ name: service.name, generation: 1 }])
+    expect(live.size).toBe(1)
     permitted = false
     await runtime.reconcile()
     expect(live.size).toBe(0)
     permitted = true
     await runtime.connect('alice', service, false)
-    service = { ...service, generation: 2 }
+    service = { ...service, generation: 3 }
     await runtime.connect('alice', service, false)
     expect(live.size).toBe(1)
     now = 9_000

@@ -35,7 +35,7 @@ export interface ExecutionConfiguration {
   readonly approvedContribution?: string
   readonly enabled: boolean
   readonly commands: readonly DelegatedCommand[]
-  readonly variables: readonly { readonly name: string; readonly value: string; readonly secret: boolean }[]
+  readonly variables: readonly { readonly name: string; readonly value: string; readonly secret: boolean; readonly credentialId?: string }[]
   readonly runtimeDependencies?: readonly string[]
   /** Suite install that owns this configuration; such configurations are read-only to the execution page. */
   readonly suiteOrigin?: string
@@ -97,6 +97,12 @@ export function isExecutionFailureCode(value: unknown): value is ExecutionFailur
 }
 
 /** Optional backend alternatives do not require unrelated keys; skipping all keeps execution off. */
-export function suiteExecutionReady(variables: readonly { readonly name: string; readonly value: string }[], optional: readonly string[] = []): boolean {
-  return variables.every(row => optional.includes(row.name) || row.value !== '') && (variables.length === 0 || variables.some(row => row.value !== ''))
+export function suiteExecutionReady(
+  variables: readonly { readonly name: string; readonly value: string; readonly credentialId?: string }[],
+  optional: readonly string[] = [],
+): boolean {
+  return (
+    variables.every(row => optional.includes(row.name) || !!row.credentialId || row.value !== '') &&
+    (variables.length === 0 || variables.some(row => !!row.credentialId || row.value !== ''))
+  )
 }

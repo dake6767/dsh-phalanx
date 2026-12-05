@@ -204,6 +204,14 @@ it('administers shared providers and a replacement default through the managemen
   await deletion.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
   await deletion.waitFor({ state: 'detached' })
   expect((await read()).providers).toHaveLength(1)
+  await page.getByRole('button', { name: /Credential source/u }).click()
+  await page.getByRole('option', { name: 'Use platform credential' }).click()
+  await page.getByRole('button', { name: 'New platform credential' }).click()
+  const credentialDialog = page.getByRole('dialog', { name: 'New platform credential' })
+  await credentialDialog.getByLabel('Credential name').fill('Model browser')
+  await credentialDialog.getByLabel('Credential value').fill('model-browser-fixture')
+  await credentialDialog.getByRole('button', { name: 'Save changes' }).click()
+  await credentialDialog.waitFor({ state: 'hidden' })
   await page.getByLabel('Provider name', { exact: true }).fill('P'.repeat(128))
   await page.getByLabel('Model identifier 1', { exact: true }).fill('M'.repeat(256))
   await page.getByRole('button', { name: 'Save provider', exact: true }).click()
@@ -339,12 +347,20 @@ it('updates two open DSH catalogs without interrupting a turn and rejects normal
   await composer.press('Enter')
   await alice.page.getByText('COMMUNITY_', { exact: true }).waitFor()
   secondModel = await startCommunityModel()
+  const credResponse = await admin.request.post(origin + '/admin/api/credentials', {
+    headers: { origin },
+    data: { name: 'Secondary model', secret: provider.apiKey },
+  })
+  expect(credResponse.status()).toBe(201)
+  const cred = await credResponse.json()
   settings = await save({
     revision: settings.revision,
     action: 'save-provider',
     provider: {
       ...provider,
       name: 'Second',
+      apiKey: '',
+      credentialId: cred.id,
       baseUrl: secondModel.origin + '/anthropic',
       models: [...provider.models, { name: 'other-chat', enabled: true, input: 'text' }],
     },
@@ -366,6 +382,18 @@ it('updates two open DSH catalogs without interrupting a turn and rejects normal
   await bob.page.getByText('COMMUNITY_', { exact: true }).waitFor()
   secondModel.release()
   await bob.page.locator('p').filter({ hasText: 'COMMUNITY_MODEL_READY' }).last().waitFor()
+  secondModel.setExpectedKey('rotated-model-fixture')
+  expect(
+    (
+      await admin.request.post(origin + '/admin/api/credentials/' + cred.id, {
+        headers: { origin },
+        data: { action: 'rotate', revision: cred.revision, secret: 'rotated-model-fixture' },
+      })
+    ).status(),
+  ).toBe(200)
+  await bob.page.locator('[data-composer-input]').fill('IMAGE_TASK after model key rotation')
+  await bob.page.locator('[data-composer-input]').press('Enter')
+  await bob.page.locator('p').filter({ hasText: 'IMAGE_SEEN' }).last().waitFor()
   for (const upstream of [model, secondModel]) {
     const requests = upstream.requests.filter(body => latestHumanText(body) === 'STREAM_MODEL_TASK')
     expect(requests.length).toBeGreaterThan(0)

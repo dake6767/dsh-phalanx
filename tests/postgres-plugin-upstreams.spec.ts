@@ -6,7 +6,7 @@ import { PostgresPluginLibraryStore } from '../src/adapters/postgres-plugin-libr
 import { PostgresCommunityAccountStore } from '../src/adapters/postgres-community-accounts.js'
 import { PostgresPluginUpstreams } from '../src/adapters/postgres-plugin-upstreams.js'
 import type { LibraryPlugin } from '../src/domain/plugin-library.js'
-import { upstreamWriteInput } from '../src/domain/plugin-upstream.js'
+import { mergeUpstreamInput, upstreamWriteInput } from '../src/domain/plugin-upstream.js'
 import { PluginUpstreamAccess } from '../src/use-cases/plugin-upstream-access.js'
 import { PluginUpstreamAdministration } from '../src/use-cases/plugin-upstream-administration.js'
 import { PluginUpstreamTest } from '../src/use-cases/plugin-upstream-test.js'
@@ -523,5 +523,59 @@ it('reads credentials, headers and diagnostic requests with the original upstrea
   } finally {
     await database.close()
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('locks plugin references on bind, observes rotations and releases both image and ordinary upstreams on plugin removal', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'plugin-key-reference-'))
+  const db = await openTestDatabase(root)
+  const store = new PostgresPluginUpstreams(db)
+  try {
+    await seedPluginParents(db)
+    await store.initialize()
+    const { PostgresPlatformCredentials } = await import('../src/adapters/postgres-platform-credentials.js')
+    const { platformCredentialRules } = await import('../src/domain/platform-credential.js')
+    const keys = new PostgresPlatformCredentials(db)
+    const key = await keys.create({ name: 'Shared API', notes: '', secret: 'fixture-key' })
+    const save = (id: string) =>
+      store.save('plugin', [
+        { name: 'manual', baseUrl: 'https://example.test', credential: '', credentialId: id, headers: [] },
+        { name: 'image', baseUrl: 'https://example.test', model: 'm', credential: '', credentialId: id, nativeServiceOnly: true, headers: [] },
+      ])
+    const incompatible = await keys.create({ name: 'Whitespace', notes: '', secret: 'bad image' })
+    await expect(save(incompatible.id)).rejects.toMatchObject({ code: 'platform-credential-format' })
+    await save(key.id)
+    expect((await keys.get(key.id)).referenceCount).toBe(2)
+    expect(await db.query("SELECT credential FROM dsh_phalanx.plugin_upstreams WHERE package_name='plugin'")).toEqual([
+      { credential: null },
+      { credential: null },
+    ])
+    const before = store.authorizationRevision()
+    const unrelated = await keys.create({ name: 'Other consumer', notes: '', secret: 'other-fixture' })
+    await keys.change(unrelated.id, { action: 'delete', revision: 1 }, () => {})
+    await keys.change(key.id, { action: 'edit', name: 'Renamed', notes: 'edited', revision: 1 }, () => {})
+    expect(store.authorizationRevision()).toBe(before)
+    await expect(
+      keys.change(key.id, { action: 'rotate', revision: 2, secret: 'bad image' }, row => platformCredentialRules.check('bad image', row.references)),
+    ).rejects.toMatchObject({ code: 'platform-credential-format' })
+    await keys.change(key.id, { action: 'rotate', revision: 2, secret: 'rotated-key' }, row => platformCredentialRules.check('rotated-key', row.references))
+    expect(store.authorizationRevision()).not.toBe(before)
+    expect((await store.list('plugin')).map(row => row.credential)).toEqual(['rotated-key', 'rotated-key'])
+    await db.query('UPDATE dsh_phalanx.platform_credentials SET secret=(SELECT secret FROM dsh_phalanx.platform_credentials WHERE id=$2) WHERE id=$1', [
+      key.id,
+      incompatible.id,
+    ])
+    const broken = await store.list('plugin')
+    expect(broken).toHaveLength(2)
+    expect(broken.every(row => row.secretUnavailable && !row.credential && row.credentialId === key.id)).toBe(true)
+    const [manual, image] = broken
+    await store.save('plugin', [mergeUpstreamInput({ ...manual!, credentialId: incompatible.id }, manual), image!])
+    expect((await store.list('plugin')).find(row => row.name === 'manual')?.credential).toBe('bad image')
+    expect((await keys.get(key.id)).referenceCount).toBe(1)
+    await db.query("DELETE FROM dsh_phalanx.plugin_library WHERE package_name='plugin'")
+    expect((await keys.get(key.id)).referenceCount).toBe(0)
+  } finally {
+    await db.close()
+    await rm(root, { force: true, recursive: true })
   }
 })

@@ -105,3 +105,9 @@ Values and structure follow these files.
 - Native `<select>` in the admin app; use `CommunitySelect`.
 - `CommunityMessage` boxes inside compact cards.
 - Gray filled blocks for short facts, or repeating the drawer title as an eyebrow.
+
+## Platform credential controls / 平台凭据控件
+
+Place **Platform credentials** between runtime dependencies and model management in the administrator navigation. The picker in model, search, plugin, MCP and delegated skill forms shows the credential name and masks its value. Show the last four characters only for values longer than four characters. Search matches names and notes. Creating a credential in the picker selects it for the current slot. Offer inline entry and the applicable keep or clear action. Show reference locations before rotation or deletion, including pending MCP configurations.
+
+管理端一级导航将「平台凭据」放在运行依赖与模型管理之间。模型、搜索、插件、MCP 和技能代执行表单使用相同的选择器，显示名称并遮蔽凭据值，仅在值超过四个字符时显示末四位，可按名称和备注过滤。就地新建后为当前槽位选中新凭据。表单提供内联填写和适用的保留或清除操作。轮换与删除前显示引用位置，包括 MCP 更新候选。

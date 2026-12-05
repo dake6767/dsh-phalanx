@@ -101,6 +101,9 @@ export function platformError(
         (error.code && Object.hasOwn(enErrorMessages, error.code)
           ? enErrorMessages[error.code as keyof typeof enErrorMessages]
           : platformText(locale, 'Request failed'))
+  if (locale === 'zh-CN' && error.code === 'platform-credential-format' && typeof error.params?.requirementsZh === 'string') {
+    return interpolateMessage(template, { ...error.params, requirements: error.params.requirementsZh })
+  }
   const phases: Record<string, string> = { stop: '停止实例', backup: '备份', reset: '重置', start: '启动实例' }
   const params =
     locale === 'zh-CN' && error.code === 'environment-recovery-failed' && typeof error.params?.phase === 'string'

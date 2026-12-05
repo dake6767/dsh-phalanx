@@ -1,14 +1,14 @@
+import type { SuiteCredentialBatch, SuiteCredentials, SuiteCredentialUpdates } from '../domain/suite-catalog.js'
 import { detachedExecutionConfiguration, executionEnabledForDisplay, updateExecutionServiceDefinition } from '../domain/execution-service-environment.js'
 import { configureServiceBackend, installedServiceConflict, installedServiceView } from '../domain/installed-services.js'
 import type { CommunityExecutionInput, CommunityExecutionView } from '../domain/admin-contract.js'
 import { BusinessRuleError } from '../domain/business-error.js'
 import { CommunityAuthenticationError, type CommunityAccountActor } from '../domain/community-account.js'
 import { contributionPrefill, redactContributionDeclaration } from '../domain/contribution-checks.js'
-import { executionConfiguration } from '../domain/execution-configuration.js'
+import { executionConfiguration, variableView, suiteVariable, suiteCredentialVariables, snapshotVariable } from '../domain/execution-configuration.js'
 import type { ContributionDeclaration, MemberContribution } from '../domain/member-contribution.js'
 import type { ExecutionConfiguration, SuiteExecutionTemplate } from '../domain/platform-execution.js'
 import { executionPreparationApproved, suiteExecutionReady } from '../domain/platform-execution.js'
-import { invalidRequest } from '../domain/suite-catalog.js'
 import type { SuiteExecutionSnapshot } from '../domain/suite-install.js'
 import type { CommunityAccountStorePort } from '../ports/community-accounts.js'
 import type { ExecutionInspectionPort } from '../ports/execution-inspection.js'
@@ -16,13 +16,6 @@ import type { ExecutionConfigurationStorePort, ExecutionOwnersPort } from '../po
 import type { PlatformUnitOfWorkPort } from '../ports/platform-unit-of-work.js'
 import type { ExecutionDependencies } from './execution-dependencies.js'
 import type { RuntimeDependencies } from './runtime-dependencies.js'
-
-const variableView = ({ name, value, secret }: ExecutionConfiguration['variables'][number]): CommunityExecutionView['variables'][number] => ({
-  name,
-  secret,
-  configured: !!value,
-  ...(secret ? { last4: value.slice(-4) } : { value }),
-})
 
 export class ExecutionAdministration {
   constructor(
@@ -119,7 +112,7 @@ export class ExecutionAdministration {
     origin: string,
     owner: string,
     template: SuiteExecutionTemplate,
-    credentials: Readonly<Record<string, string>>,
+    credentials: SuiteCredentials,
     replacing: readonly SuiteExecutionSnapshot[] = [],
   ): Promise<void> {
     if (this.work) return this.atomic(scoped => scoped.commitSuiteExecution(origin, owner, template, credentials, replacing))
@@ -163,8 +156,8 @@ export class ExecutionAdministration {
     // Rollback removes the configuration, so a retried install starts from the wizard's values; replaced manual
     // configurations contribute the credentials they already saved.
     const saved = (name: string) =>
-      [kept, ...others.map(row => row.config)].map(config => config?.variables.find(row => row.name === name)?.value).find(value => value)
-    const variables = template.variables.map(name => ({ name, secret: true, value: credentials[name] ?? saved(name) ?? '' }))
+      [kept, ...others.map(row => row.config)].map(config => config?.variables.find(row => row.name === name)).find(row => row?.value || row?.credentialId)
+    const variables = template.variables.map(name => suiteVariable(name, credentials[name], saved(name)))
     // Variables only the manual configuration declared also stay until the install settles; the delegated command
     // already received them before the takeover.
     const extra = kept?.variables.filter(row => !template.variables.includes(row.name) && row.value !== '') ?? []
@@ -181,14 +174,20 @@ export class ExecutionAdministration {
       ...(current.optionalVariables ? { optionalVariables: [...current.optionalVariables] } : {}),
       commands: current.commands.map(row => ({ ...row, blocked: [...row.blocked] })),
       runtimeDependencies: [...(current.runtimeDependencies ?? [])],
-      variables: current.variables.map(row => ({ name: row.name, secret: row.secret, hadValue: row.value !== '' })),
+      variables: current.variables.map(snapshotVariable),
     }
   }
   /** Applies a new version's commands and variables; saved values are kept, new variables stay empty and so keep execution off. */
   async updateSuiteExecution(origin: string, owner: string, template: SuiteExecutionTemplate): Promise<void> {
     const current = await this.store.get(owner)
     if (current?.suiteOrigin !== origin) throw new BusinessRuleError('conflict', 'The suite execution is no longer part of the suite.', 'suite-entry-missing')
-    const variables = template.variables.map(name => ({ name, secret: true, value: current.variables.find(row => row.name === name)?.value ?? '' }))
+    const variables = template.variables.map(name =>
+      suiteVariable(
+        name,
+        undefined,
+        current.variables.find(row => row.name === name),
+      ),
+    )
     // Values of variables the new version dropped stay until the update settles, so a failure can restore them.
     const dropped = current.variables.filter(row => !template.variables.includes(row.name) && row.value !== '')
     const target = this.owners.get(owner)
@@ -219,7 +218,12 @@ export class ExecutionAdministration {
     const current = await this.store.get(snapshot.owner)
     if (current && current.suiteOrigin !== origin) return
     const value = (name: string) => current?.variables.find(row => row.name === name)?.value ?? ''
-    const variables = snapshot.variables.map(row => ({ name: row.name, secret: row.secret, value: row.hadValue ? value(row.name) : '' }))
+    const variables = snapshot.variables.map(row => ({
+      name: row.name,
+      secret: row.secret,
+      ...(row.credentialId ? { credentialId: row.credentialId } : {}),
+      value: row.hadValue && !row.credentialId ? value(row.name) : '',
+    }))
     await this.store.save(
       snapshot.owner,
       {
@@ -246,12 +250,15 @@ export class ExecutionAdministration {
     for (const row of rows) if (!keep.some(next => next.owner === row.owner)) await this.store.remove(row.owner, row.configuration.rowRevision)
     await this.changed()
   }
+  async saveSuiteCredentialBatch(origin: string, changes: SuiteCredentialBatch): Promise<void> {
+    if (this.work) return this.atomic(scoped => scoped.saveSuiteCredentialBatch(origin, changes))
+    for (const { owner, credentials } of changes) await this.saveSuiteCredentials(origin, owner, credentials)
+  }
   /** Blank values keep the saved credential; execution turns on once every variable is configured. */
-  async saveSuiteCredentials(origin: string, owner: string, credentials: Readonly<Record<string, string>>): Promise<void> {
+  async saveSuiteCredentials(origin: string, owner: string, credentials: SuiteCredentialUpdates): Promise<void> {
     const current = await this.store.get(owner)
     if (!current || current.suiteOrigin !== origin) throw new BusinessRuleError('missing', 'This catalog entry is not installed.', 'suite-not-installed')
-    if (Object.keys(credentials).some(name => !current.variables.some(row => row.name === name))) throw invalidRequest()
-    const variables = current.variables.map(row => ({ name: row.name, secret: row.secret, value: credentials[row.name] ?? row.value }))
+    const variables = suiteCredentialVariables(current, credentials)
     await this.saveSuite(
       owner,
       {
@@ -262,7 +269,7 @@ export class ExecutionAdministration {
         optionalVariables: current.optionalVariables ?? [],
       },
       origin,
-      current,
+      { ...current, variables: current.variables.filter(row => credentials[row.name] !== null) },
     )
   }
   async removeSuiteExecution(origin: string): Promise<void> {
@@ -289,7 +296,7 @@ export class ExecutionAdministration {
       ...(current.optionalVariables ? { optionalVariables: [...current.optionalVariables] } : {}),
       commands: current.commands.map(row => ({ ...row, blocked: [...row.blocked] })),
       runtimeDependencies: [...(current.runtimeDependencies ?? [])],
-      variables: current.variables.map(row => ({ name: row.name, secret: row.secret, hadValue: row.value !== '' })),
+      variables: current.variables.map(snapshotVariable),
       ...(current.approvedContribution !== undefined ? { approvedContribution: current.approvedContribution } : {}),
       ...(current.contributionReceipt ? { contributionReceipt: structuredClone(current.contributionReceipt) } : {}),
       ...(current.awaitingPreparation !== undefined ? { awaitingPreparation: current.awaitingPreparation } : {}),
@@ -303,10 +310,11 @@ export class ExecutionAdministration {
     const variables = snapshot.variables.map(row => ({
       name: row.name,
       secret: row.secret,
-      value: row.hadValue ? (current?.variables.find(next => next.name === row.name)?.value ?? '') : '',
+      ...(row.credentialId ? { credentialId: row.credentialId } : {}),
+      value: row.hadValue && !row.credentialId ? (current?.variables.find(next => next.name === row.name)?.value ?? '') : '',
     }))
     // Re-enable only when every value the original held is available again; a missing one leaves it off for review.
-    const complete = snapshot.variables.every(row => !row.hadValue || variables.find(next => next.name === row.name)?.value !== '')
+    const complete = snapshot.variables.every(row => !row.hadValue || !!row.credentialId || variables.find(next => next.name === row.name)?.value !== '')
     await this.store.save(
       snapshot.owner,
       {
@@ -329,6 +337,8 @@ export class ExecutionAdministration {
     return {
       enabled: executionEnabledForDisplay(current),
       variables: current?.variables.map(row => row.name) ?? [],
+      credentialIds: Object.fromEntries((current?.variables ?? []).flatMap(row => (row.credentialId ? [[row.name, row.credentialId]] : []))),
+      optionalVariables: current?.optionalVariables ?? [],
       configuredVariables: current?.variables.filter(row => row.value !== '').map(row => row.name) ?? [],
       missingCredentials: current?.variables.filter(row => row.value === '' && !current.optionalVariables?.includes(row.name)).map(row => row.name) ?? [],
     }
@@ -473,9 +483,10 @@ export class ExecutionAdministration {
       throw new BusinessRuleError('invalid', 'Select runtime dependencies instead of an execution preparation command.', 'execution-config-invalid')
     const previous = await this.store.get(owner)
     const value = await this.validate(owner, input, previous)
-    await this.store.save(owner, { ...value, ...(previous?.services ? { services: previous.services } : {}) })
+    const revision = await this.store.save(owner, { ...value, ...(previous?.services ? { services: previous.services } : {}) })
     await this.changed()
-    return this.view(actor, owner)
+    const view = await this.view(actor, owner)
+    return previous?.services && previous.rowRevision && revision ? { ...view, serviceRevisionChange: { previous: previous.rowRevision, revision } } : view
   }
   async reprepare(actor: CommunityAccountActor, owner: string): Promise<CommunityExecutionView> {
     await this.assertAdmin(actor, owner)

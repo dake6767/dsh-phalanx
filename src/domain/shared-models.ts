@@ -79,9 +79,10 @@ export function sharedModelSettings(state: SharedModelState): CommunityModelSett
     })),
   }
 }
+export const sharedProviderConfigured = (provider: SharedProvider) => Boolean(provider.credentialId || provider.apiKey)
 export function enabledSharedModels(state: SharedModelState) {
   return state.providers
-    .filter(provider => provider.enabled && provider.apiKey.length > 0)
+    .filter(provider => provider.enabled && sharedProviderConfigured(provider))
     .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({ provider, model })))
 }
 /**

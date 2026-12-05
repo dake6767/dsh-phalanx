@@ -4,6 +4,7 @@ import type { CommunityModelAction, CommunityModelSettings, CommunityProviderInp
 import { BusinessRuleError } from '../domain/business-error.js'
 import { enabledSharedModels, isModelInput, isProviderProtocol, knownModelInput, sharedModelSettings, type SharedProvider } from '../domain/shared-models.js'
 import type { CommunityAccountStorePort } from '../ports/community-accounts.js'
+import { validSharedModelKey } from '../domain/platform-credential.js'
 import type { SharedModelStorePort } from '../ports/shared-models.js'
 
 /** Shared supply decisions; no credential-bearing response leaves this owner. */
@@ -54,7 +55,7 @@ export class SharedModelAdministration {
         'model-default-required',
       )
     await this.store.save(next)
-    return sharedModelSettings(next)
+    return sharedModelSettings(this.store.read())
   }
   private provider(input: CommunityProviderInput, existing?: SharedProvider): SharedProvider {
     const invalid = () =>
@@ -77,8 +78,11 @@ export class SharedModelAdministration {
       throw invalid()
     }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid()
-    const apiKey = input.apiKey === undefined || input.apiKey === '' ? existing?.apiKey : input.apiKey
-    if (typeof apiKey !== 'string' || apiKey.trim() === '' || /[^\x20-\x7e]/u.test(apiKey)) throw invalid()
+    if (input.credentialId !== undefined && (typeof input.credentialId !== 'string' || !input.credentialId.trim() || input.apiKey)) throw invalid()
+    if (input.apiKey !== undefined && typeof input.apiKey !== 'string') throw invalid()
+    const credentialId = input.credentialId ?? (input.apiKey ? undefined : existing?.credentialId)
+    const apiKey = credentialId ? '' : input.apiKey || existing?.apiKey || ''
+    if (!credentialId && !validSharedModelKey(apiKey)) throw invalid()
     const seen = new Set<string>()
     const ids = new Set<string>()
     const models = input.models.map(model => {
@@ -108,6 +112,7 @@ export class SharedModelAdministration {
       name: input.name.trim(),
       baseUrl: url.href.replace(/\/+$/u, ''),
       apiKey,
+      ...(credentialId ? { credentialId } : {}),
       apiFormat: input.apiFormat,
       enabled: input.enabled,
       models,

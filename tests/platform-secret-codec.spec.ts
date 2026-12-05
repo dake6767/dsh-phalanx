@@ -63,7 +63,7 @@ it('covers every declared protected table with historical or current persistence
   for (const file of await readdir('src/adapters')) {
     for (const match of readFileSync(join('src/adapters', file), 'utf8').matchAll(/protectedTable\('([a-z_]+)'\)/gu)) declared.add(match[1]!)
   }
-  // Introduced in schema 25. Its first stored envelope is covered by platform-search-settings.spec.ts.
-  const currentTables = ['platform_search_settings']
+  // Search settings and centralized credential envelopes are exercised by platform-search-settings.spec.ts.
+  const currentTables = ['platform_search_settings', 'platform_credentials']
   expect([...declared].sort()).toEqual([...new Set([...fixture.entries.map(entry => entry.context.table), ...currentTables])].sort())
 })

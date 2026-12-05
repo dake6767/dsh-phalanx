@@ -109,7 +109,7 @@ export default function CommunitySkillExecution({
   }
   const guard = useDraftGuard(
     dirty || serviceDraft,
-    saved?.suiteOrigin ? undefined : save,
+    saved?.suiteOrigin || serviceDraft ? undefined : save,
     () => {
       if (saved) reset(saved)
     },
@@ -157,8 +157,16 @@ export default function CommunitySkillExecution({
       </section>
       {saved ? (
         <>
-          {fromCatalog && saved.hasInstalledServices ? (
-            <CommunityInstalledServiceSettings key={name} kind="execution" name={name} onDraft={onServiceDraft} onChanged={reloadExecution} />
+          {saved.hasInstalledServices ? (
+            <CommunityInstalledServiceSettings
+              key={name}
+              detached={!fromCatalog}
+              serviceRevisionChange={saved.serviceRevisionChange}
+              kind="execution"
+              name={name}
+              onDraft={onServiceDraft}
+              {...(fromCatalog ? { onChanged: reloadExecution } : {})}
+            />
           ) : null}
           {!fromCatalog || saved.commands.length || saved.variables.length || saved.runtimeDependencies?.length ? (
             <section className="plugin-detail-section">
@@ -211,7 +219,7 @@ export default function CommunitySkillExecution({
               ) : (
                 <>
                   <p>{t('Suggested names come from static inspection. Review every command, variable and preparation step before saving.')}</p>
-                  <CommunityExecutionFields draft={draft} onChange={setDraft} busy={busy} />
+                  <CommunityExecutionFields allowReferences draft={draft} onChange={setDraft} busy={busy} />
                   <CommunityDependencyPicker
                     key={JSON.stringify([saved.runtimeDependencies ?? [], saved.preparation?.stage])}
                     value={dependencies}

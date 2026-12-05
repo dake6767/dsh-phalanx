@@ -11,6 +11,8 @@ import { PostgresExecutionConfigurations } from '../src/adapters/postgres-execut
 import { PostgresPluginAccessStore } from '../src/adapters/postgres-plugin-access-store.js'
 import { PostgresPluginUpstreams } from '../src/adapters/postgres-plugin-upstreams.js'
 import { PostgresSharedModelStore } from '../src/adapters/postgres-shared-model-store.js'
+import { PostgresPlatformCredentials } from '../src/adapters/postgres-platform-credentials.js'
+import { PostgresPlatformSearchSettings } from '../src/adapters/postgres-platform-search-settings.js'
 import { PostgresSystemStatus } from '../src/adapters/postgres-system-status.js'
 import { FileSharedModelProjection } from '../src/adapters/shared-model-projection.js'
 import { createMcpStorage } from '../src/composition/mcp-storage.js'
@@ -73,6 +75,8 @@ it('requires an explicit phrase and recovers a lost master without deleting acco
       await seedMcpParents(database, { groups: ['team'] })
       await seedExecutionOwners(database, ['skill:example'])
       await Promise.all([models.initialize(), upstreams.initialize(), execution.initialize(), mcp.initialize(), access.initialize(), setups.initialize()])
+      const central = await new PostgresPlatformCredentials(database).create({ name: 'Reset fixture', notes: '', secret: 'fictional-search-key' })
+      await new PostgresPlatformSearchSettings(database).save({ action: 'save', revision: 0, enabled: true, credentialId: central.id })
       await database.query('INSERT INTO dsh_phalanx.master_key_backups(fingerprint,username,space_id) VALUES($1,$2,$3)', [
         saved.security.registry.masterFingerprint,
         'admin',
@@ -107,6 +111,7 @@ it('requires an explicit phrase and recovers a lost master without deleting acco
         commands: [{ command: 'scripts/run.py', blocked: [] }],
         variables: [
           { name: 'PRIVATE_KEY', value: 'fictional-variable-key', secret: true },
+          { name: 'CENTRAL_KEY', credentialId: central.id, value: '', secret: true },
           { name: 'REGION', value: 'retained-region', secret: false },
         ],
       })
@@ -213,6 +218,8 @@ it('requires an explicit phrase and recovers a lost master without deleting acco
     try {
       await Promise.all(Object.values(owners).map(owner => owner.initialize()))
       const status = new PostgresSystemStatus(restored, () => 'builtin')
+      expect(await new PostgresPlatformCredentials(restored).list()).toEqual([])
+      expect(await new PostgresPlatformSearchSettings(restored).view()).toMatchObject({ enabled: false, hasKey: false })
       expect((await status.read()).masterKey).toEqual({ fingerprint: result.fingerprint, backup: null })
       await expect(status.confirmBackup(saved.security.registry.masterFingerprint, { username: 'admin', spaceId: 'fixture-space' })).rejects.toMatchObject({
         code: 'master-key-changed',
@@ -222,6 +229,7 @@ it('requires an explicit phrase and recovers a lost master without deleting acco
       ])
       expect((await owners.execution.get('skill:example'))?.variables).toEqual([
         { name: 'PRIVATE_KEY', value: '', secret: true },
+        { name: 'CENTRAL_KEY', value: '', secret: true },
         { name: 'REGION', value: 'retained-region', secret: false },
       ])
       const service = (await owners.mcp.read()).services[0]!

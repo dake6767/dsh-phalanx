@@ -104,11 +104,13 @@ export interface CommunityExecutionInput {
     readonly shortOptionsWithValue?: readonly string[]
     readonly blocked: readonly string[]
   }[]
-  readonly variables: readonly { readonly name: string; readonly value?: string; readonly secret: boolean }[]
+  readonly variables: readonly { readonly name: string; readonly value?: string; readonly credentialId?: string; readonly secret: boolean }[]
   readonly prepare?: string
 }
 export interface CommunityExecutionView extends Omit<CommunityExecutionInput, 'variables'> {
   readonly hasInstalledServices?: true
+  /** Saved rules leave the service fields intact and advance their shared row revision. */
+  readonly serviceRevisionChange?: { readonly previous: string; readonly revision: string }
   readonly awaitingPreparation?: boolean
   readonly suiteOrigin?: string
   readonly unavailableCommands?: readonly string[]
@@ -125,6 +127,7 @@ export interface CommunityExecutionView extends Omit<CommunityExecutionInput, 'v
     readonly secret: boolean
     readonly configured: boolean
     readonly last4?: string
+    readonly credentialId?: string
   }[]
 }
 

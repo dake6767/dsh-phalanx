@@ -1,12 +1,13 @@
+import type { SuiteCredentials } from '../../src/domain/suite-catalog'
 import type { Dispatch, SetStateAction } from 'react'
 import { Button } from '@heroui/react/button'
 import type { CommunityCatalogServiceDefinition } from '../../src/domain/suite-contract'
-import CommunityField from './CommunityField'
+import CommunityServiceField from './CommunityServiceField'
 import CommunitySelect from './CommunitySelect'
 import { usePlatformLanguage } from './CommunityLanguage'
 import { hasServiceDraft, missingServiceFields, serviceDraftKey, serviceSlotKey } from './community-catalog-setup'
 
-type ServiceDrafts = Record<string, Record<string, string>>
+type ServiceDrafts = Record<string, SuiteCredentials>
 
 export default function CommunityCatalogServiceFields({
   definitions,
@@ -66,8 +67,9 @@ export default function CommunityCatalogServiceFields({
                 const form = (
                   <div className="page-stack" key={key}>
                     {backend.fields.map(field => (
-                      <CommunityField
+                      <CommunityServiceField
                         key={field.name}
+                        multiline={owner.kind === 'execution'}
                         label={field.label?.[locale] ?? field.name}
                         type={field.type === 'secret' ? 'password' : field.type}
                         autoComplete={field.type === 'secret' ? 'new-password' : 'off'}

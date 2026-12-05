@@ -20,6 +20,7 @@ const APP_PAGE_PATHS = new Set([
   '/admin/skills',
   '/admin/experts',
   '/admin/models',
+  '/admin/credentials',
   '/admin/settings',
   '/admin/usage-records',
   '/admin/runtime-dependencies',
@@ -65,25 +66,27 @@ export class AdminAssetServer {
       extra?.label[locale] ??
       platformText(
         locale,
-        pathname.endsWith('/usage-records')
-          ? 'Usage records'
-          : pathname.endsWith('/experts')
-            ? 'Expert library'
-            : pathname.endsWith('/runtime-dependencies')
-              ? 'Runtime dependencies'
-              : pathname.endsWith('/mcp')
-                ? 'MCP library'
-                : pathname.endsWith('/skills')
-                  ? 'Skill library'
-                  : pathname.endsWith('/plugins')
-                    ? 'Plugin library'
-                    : pathname.endsWith('/groups')
-                      ? 'Group management'
-                      : pathname.endsWith('/models')
-                        ? 'Model management'
-                        : pathname.endsWith('/settings')
-                          ? 'System settings'
-                          : 'Account management',
+        pathname === '/admin/credentials'
+          ? 'Platform credentials'
+          : pathname.endsWith('/usage-records')
+            ? 'Usage records'
+            : pathname.endsWith('/experts')
+              ? 'Expert library'
+              : pathname.endsWith('/runtime-dependencies')
+                ? 'Runtime dependencies'
+                : pathname.endsWith('/mcp')
+                  ? 'MCP library'
+                  : pathname.endsWith('/skills')
+                    ? 'Skill library'
+                    : pathname.endsWith('/plugins')
+                      ? 'Plugin library'
+                      : pathname.endsWith('/groups')
+                        ? 'Group management'
+                        : pathname.endsWith('/models')
+                          ? 'Model management'
+                          : pathname.endsWith('/settings')
+                            ? 'System settings'
+                            : 'Account management',
       )
     const body = isAsset
       ? file.body

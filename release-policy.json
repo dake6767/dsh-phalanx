@@ -3,7 +3,7 @@
     "protocol": 3,
     "source": {
       "min": "0.1.26",
-      "maxExclusive": "0.1.47"
+      "maxExclusive": "0.1.48"
     },
     "environmentEpoch": 1,
     "sourceDshRevisions": [
@@ -18,7 +18,7 @@
       {
         "name": "dsh_phalanx",
         "sourceMin": 15,
-        "sourceMax": 28
+        "sourceMax": 29
       }
     ],
     "minimumReader": "0.1.38",
@@ -26,7 +26,7 @@
     "breakpoints": []
   },
   "acceptancePolicy": {
-    "ticket": 2,
+    "ticket": 5,
     "checks": [
       "ci",
       "linux",

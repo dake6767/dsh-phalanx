@@ -12,12 +12,15 @@ export function catalogInput(input: CommunityMcpCatalogInput, presets: readonly 
   if (
     !input ||
     typeof input !== 'object' ||
-    Object.keys(input).some(key => !['presetId', 'name', 'credential', 'requestId', 'display', 'version', 'contentHash'].includes(key)) ||
+    Object.keys(input).some(key => !['presetId', 'name', 'credential', 'credentialId', 'requestId', 'display', 'version', 'contentHash'].includes(key)) ||
     !preset ||
     typeof input.requestId !== 'string' ||
     !/^[A-Za-z0-9_-]{16,128}$/u.test(input.requestId) ||
     typeof input.credential !== 'string' ||
-    (preset.entry.credentialLabel ? !preset.entry.credentialOptional && !input.credential.trim() : Boolean(input.credential))
+    (input.credentialId !== undefined && (typeof input.credentialId !== 'string' || !input.credentialId || Boolean(input.credential))) ||
+    (preset.entry.credentialLabel
+      ? !preset.entry.credentialOptional && !input.credential.trim() && !input.credentialId
+      : Boolean(input.credential || input.credentialId))
   )
     throw new BusinessRuleError('invalid', 'Invalid MCP market input.', 'mcp-service-invalid')
   return {
@@ -29,6 +32,7 @@ export function catalogInput(input: CommunityMcpCatalogInput, presets: readonly 
     display: mergeMcpDisplay(input.display, {
       defaults: { name: structuredClone(preset.entry.title), description: structuredClone(preset.entry.description) },
     })!,
+    ...(input.credentialId ? { credentialId: input.credentialId } : {}),
     ...(input.credential.trim() ? { credential: input.credential } : {}),
   }
 }
@@ -41,7 +45,8 @@ export function assertCatalogConfiguration(previous: import('./mcp-service.js').
     (input.headers !== undefined && JSON.stringify(input.headers) !== JSON.stringify(previous.headers ?? [])) ||
     (input.query !== undefined && JSON.stringify(input.query) !== JSON.stringify(previous.query ?? [])) ||
     (input.credentials !== undefined && JSON.stringify(input.credentials) !== JSON.stringify(previous.credentials ?? {})) ||
-    (!hasMcpDefaultCredentialSlot(previous) && Boolean(input.credential))
+    JSON.stringify(input.credentialIds ?? {}) !== JSON.stringify(previous.credentialIds ?? {}) ||
+    (!hasMcpDefaultCredentialSlot(previous) && Boolean(input.credential || input.credentialId))
   if (changed) throw new BusinessRuleError('invalid', 'MCP market connection settings are maintained by the platform.', 'mcp-catalog-locked')
 }
 

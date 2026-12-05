@@ -2,7 +2,7 @@
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium, type Locator } from 'playwright'
 import { expect, it } from 'vitest'
 import { declaredRuntimeRevision } from '../src/adapters/runtime-revision.js'
 import officeInputs from './fixtures/office-inputs.json' with { type: 'json' }
@@ -211,6 +211,23 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
     }
     await page.setViewportSize({ width: 1280, height: 720 })
     for (const zh of [false, true]) {
+      const created = await page.request.post(origin + '/admin/api/credentials', {
+        headers: { origin },
+        data: { name: zh ? 'Conversation fixture' : 'Image fixture', secret: 'catalog-fixture-key' },
+      })
+      expect(created.ok()).toBe(true)
+      const key = await created.json()
+      const detail = async () => (await page.request.get(origin + '/admin/api/credentials/' + key.id)).json()
+      const chooseKey = async (section: Locator) => {
+        await section.getByRole('button', { name: zh ? /凭据来源/u : /Credential source/u }).click()
+        await page.getByRole('option', { name: zh ? '引用平台凭据' : 'Use platform credential', exact: true }).click()
+        await section
+          .getByRole('button', { name: zh ? /平台凭据/u : /Platform credential/u })
+          .and(section.locator('[aria-haspopup="listbox"]'))
+          .last()
+          .click()
+        await page.getByRole('option').filter({ hasText: key.name }).click()
+      }
       catalog.publish([zh ? alternatePlugin : plugin])
       await page.context().addCookies([{ name: 'dsh-phalanx.lang', value: zh ? 'zh-CN' : 'en', url: origin }])
       const title = localized[zh ? 'zh-CN' : 'en']
@@ -277,7 +294,7 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
       }
       if (zh) {
         await dialog.getByLabel('URL', { exact: true }).fill('https://conversation.example.test/v1')
-        await dialog.getByLabel('KEY', { exact: true }).fill('fictional-conversation-key')
+        await chooseKey(dialog.getByRole('region', { name: '对话', exact: true }))
         await dialogModel.fill('installed-conversation-model')
         await chooseConversation('备用接口')
         await dialog.getByRole('button', { name: '添加分组', exact: true }).click()
@@ -296,7 +313,7 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
         expect(await stale.json()).toMatchObject({ code: 'suite-preview-changed' })
         const image = dialog.getByRole('region', { name: 'Image generation', exact: true })
         await image.getByLabel('Upstream address', { exact: true }).fill('https://images.example.test/v1')
-        await image.getByLabel('API key', { exact: true }).fill('fictional-image-key')
+        await chooseKey(image)
         await image.getByLabel('Model name', { exact: true }).fill('installed-image-model')
       }
       await installButton.click()
@@ -305,10 +322,21 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
         .first()
         .waitFor()
       if (!zh) {
+        await dialog.getByRole('button', { name: 'Retry setup' }).click()
+        const confirmation = page.getByRole('dialog', { name: 'Confirm credential sharing' })
+        await confirmation.getByText(key.name + ' · ••••' + key.suffix, { exact: true }).waitFor()
+        await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click()
         await dialog.getByText('installed-image-model', { exact: true }).waitFor()
         const image = (await (await page.request.get(origin + '/admin/api/plugins/upstreams?packageName=' + encodeURIComponent('@fixture/editor'))).json())[0]
         expect(image.credential).toEqual({ configured: true, last4: '' })
-        expect(JSON.stringify(image)).not.toContain('fictional-image-key')
+        expect(image.credentialId).toBe(key.id)
+        expect(JSON.stringify(image)).not.toContain('catalog-fixture-key')
+        const bad = await page.request.post(origin + '/admin/api/credentials/' + key.id, {
+          headers: { origin },
+          data: { action: 'rotate', revision: key.revision, secret: 'space not allowed' },
+        })
+        expect(bad.ok()).toBe(false)
+        expect((await bad.json()).code).toBe('platform-credential-format')
         const editImage = async (enabled: boolean) => {
           await dialog.getByRole('button', { name: 'Edit configuration', exact: true }).click()
           const editor = page.getByRole('dialog', { name: 'Image generation', exact: true })
@@ -324,7 +352,7 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
       } else {
         const conversation = dialog.getByRole('region', { name: '对话', exact: true })
         expect(await conversation.getByLabel('模型名称', { exact: true }).inputValue()).toBe('installed-conversation-model')
-        expect(await conversation.getByLabel('KEY', { exact: true }).inputValue()).toBe('')
+        await conversation.getByRole('button', { name: /Conversation fixture/u }).waitFor()
       }
       await expect
         .poll(async () => {
@@ -524,7 +552,7 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
         await service.getByText('installed-image-model', { exact: true }).waitFor()
         await service.getByRole('button', { name: 'Edit configuration', exact: true }).click()
         const imageEditor = page.getByRole('dialog', { name: 'Image generation', exact: true })
-        expect(await imageEditor.getByLabel('API key', { exact: true }).inputValue()).toBe('')
+        await imageEditor.getByRole('button', { name: /Image fixture/u }).waitFor()
         await imageEditor.getByLabel('Model name', { exact: true }).fill('offline-image-model')
         await imageEditor.getByRole('button', { name: 'Save changes', exact: true }).click()
         await service.getByText('offline-image-model', { exact: true }).waitFor()
@@ -650,6 +678,46 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
         .first()
         .waitFor()
       dialog = page.getByRole('dialog', { name: title, exact: true })
+      const endpoint = origin + '/admin/api/plugins/upstreams?packageName=' + encodeURIComponent('@fixture/editor')
+      const bind = await page.request.post(endpoint, {
+        headers: { origin },
+        data: { action: 'save', upstream: { name: 'manual-shared', baseUrl: 'https://example.test', headers: [], credentialId: key.id } },
+      })
+      expect(bind.ok()).toBe(true)
+      if (!zh) {
+        const services = origin + '/admin/api/plugins/services?packageName=' + encodeURIComponent('@fixture/editor')
+        const damaged = await (
+          await page.request.post(origin + '/admin/api/credentials', { headers: { origin }, data: { name: 'Repair fixture', secret: 'repair-fixture-key' } })
+        ).json()
+        const native = async (credentialId: string) => {
+          const revision = (await (await page.request.get(services)).json()).revision
+          return page.request.post(services, {
+            headers: { origin },
+            data: { revision, change: { action: 'save', slot: 'chat', backend: 'openai', values: { KEY: { credentialId } } } },
+          })
+        }
+        const manual = (credentialId: string) =>
+          page.request.post(endpoint, {
+            headers: { origin },
+            data: { action: 'save', upstream: { name: 'manual-shared', baseUrl: 'https://example.test', headers: [], credentialId } },
+          })
+        expect((await native(damaged.id)).ok()).toBe(true)
+        expect((await manual(damaged.id)).ok()).toBe(true)
+        const db = await openTestDatabase(root)
+        try {
+          await db.query('UPDATE dsh_phalanx.platform_credentials SET secret=(SELECT secret FROM dsh_phalanx.platform_credentials WHERE id=$2) WHERE id=$1', [
+            damaged.id,
+            key.id,
+          ])
+        } finally {
+          await db.close()
+        }
+        expect((await page.request.get(origin + '/admin/api/plugins')).status()).toBe(200)
+        expect((await page.request.get(endpoint)).status()).toBe(200)
+        expect((await manual(key.id)).status()).toBe(200)
+        expect((await native(key.id)).status()).toBe(200)
+        expect((await (await page.request.get(origin + '/admin/api/credentials/' + damaged.id)).json()).referenceCount).toBe(0)
+      }
       await dialog.getByRole('button', { name: zh ? `让 @fixture/editor 脱离『${title}』` : `Detach @fixture/editor from “${title}”`, exact: true }).click()
       const detach = page.getByRole('dialog').last()
       await detach.getByRole('button', { name: zh ? `脱离『${title}』` : `Detach from “${title}”`, exact: true }).click()
@@ -663,6 +731,20 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
       const plugins = (await (await page.request.get(origin + '/admin/api/plugins')).json()) as { packageName: string; suiteOrigin?: string }[]
       expect(plugins).toMatchObject([{ packageName: '@fixture/editor' }])
       expect(plugins[0]?.suiteOrigin).toBeUndefined()
+      expect((await detail()).references).toContainEqual(expect.objectContaining({ slotKey: 'upstream/manual-shared' }))
+      if (!zh) {
+        await page.getByRole('tab', { name: 'Plugins', exact: true }).click()
+        await page.getByRole('button', { name: 'View plugin @fixture/editor', exact: true }).click()
+        await page.getByRole('tab', { name: 'Access settings', exact: true }).click()
+        const clear = page.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: 'Clear KEY', exact: true })
+        await clear.click()
+        await page
+          .getByRole('dialog', { name: 'Clear saved credential', exact: true })
+          .getByRole('button', { name: 'Clear saved credential', exact: true })
+          .click()
+        await expect.poll(async () => (await detail()).referenceCount).toBe(1)
+        await page.getByRole('button', { name: 'Close plugin details', exact: true }).click()
+      }
       const impact = (await (await page.request.get(origin + '/admin/api/plugins/impact?packageName=' + encodeURIComponent('@fixture/editor'))).json()) as {
         revision: string
       }
@@ -671,6 +753,7 @@ it('browses, installs, replaces, detaches and uninstalls plugin entries in both 
         data: { action: 'remove', confirmed: true, packageName: '@fixture/editor', revision: impact.revision },
       })
       expect(removed.ok()).toBe(true)
+      await expect.poll(async () => (await detail()).referenceCount).toBe(0)
     }
     catalog.fail(true)
     await page.reload()

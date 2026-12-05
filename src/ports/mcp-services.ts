@@ -18,6 +18,7 @@ export interface McpServiceRowsPort {
   list(): Promise<readonly McpService[]>
   save(service: McpService, protection: import('../domain/mcp-protected-values.js').McpSecretContext, expectedRevision?: string): Promise<void>
   remove(name: string, expectedRevision: string): Promise<void>
+  lockCredentialBindings?(services: readonly McpService[]): Promise<void>
   lock(name: string, expectedRevision: string): Promise<void>
 }
 export interface McpGroupPolicy {

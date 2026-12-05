@@ -14,6 +14,8 @@ Download defaults come from **System settings → Download sources**. Preparatio
 
 ## Review and configure
 
+Use a named platform credential for a secret environment variable in the execution form or skill catalog. Select it by name or note, or create it in the picker. An inline secret can still contain multiple lines. A trial or a member invocation resolves the current value inside the platform execution environment. Removing the variable or deleting the skill releases its binding.
+
 For installed catalog skills with declared service backends, the platform keeps the installed definition and the administrator’s settings with the owning skill. Each backend stores its own settings. An empty key input keeps the existing key, and clearing a key requires confirmation. Saving settings leaves a disabled backend disabled. Enabling requires the backend’s required fields. Saving and enabling do not send a request to the provider.
 
 Import and review the skill, open its details, then choose **Platform execution**. The scan offers command and variable suggestions; it does not execute them, prove their safety or save them automatically. Confirm each field and enable execution explicitly.

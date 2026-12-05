@@ -12,6 +12,7 @@ import type {
 } from '../../src/domain/admin-contract'
 import { communityProviderProtocols, isProviderProtocol, knownModelInput } from '../../src/domain/shared-models'
 import { CommunityApiRequestError, communityModels, updateCommunityModels } from './community-api'
+import CommunityCredentialPicker, { type CredentialSelection } from './CommunityCredentialPicker'
 import CommunityField from './CommunityField'
 import CommunityGrantSection from './CommunityGrantSection'
 import CommunitySelect from './CommunitySelect'
@@ -26,6 +27,7 @@ type ProviderDraft = {
   baseUrl: string
   apiFormat: CommunityProviderProtocol
   apiKey: string
+  credential: CredentialSelection
   enabled: boolean
   models: ModelDraft[]
 }
@@ -62,6 +64,7 @@ function draftOf(provider?: CommunityProviderView): ProviderDraft {
     baseUrl: provider?.baseUrl ?? '',
     apiFormat: provider?.apiFormat ?? 'anthropic-messages',
     apiKey: '',
+    credential: provider?.credentialId ? { mode: 'reference', id: provider.credentialId } : { mode: 'inline' },
     enabled: provider?.enabled ?? true,
     models: provider ? provider.models.map(model => ({ ...model, reasoning: model.reasoning === true, row: `saved:${model.id}` })) : [newModelDraft()],
   }
@@ -162,12 +165,14 @@ export default function CommunityModelsPanel({ onConfigured }: { onConfigured: (
       setError(new CommunityCopyError('Complete the required connection and model fields.'))
       return false
     }
+    const { credential, apiKey, ...fields } = draft
     const value = await mutate(
       {
         revision: settings.revision,
         action: 'save-provider',
         provider: {
-          ...draft,
+          ...fields,
+          ...(credential.mode === 'reference' ? { credentialId: credential.id } : { apiKey }),
           models: draft.models.map(({ id, name, enabled, input, reasoning }) => ({ ...(id ? { id } : {}), name, enabled, input, reasoning })),
         },
       },
@@ -220,7 +225,8 @@ export default function CommunityModelsPanel({ onConfigured }: { onConfigured: (
     settings?.providers
       .filter(provider => provider.enabled)
       .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({ id: model.id, label: `${provider.name} / ${model.name}` }))) ?? []
-  const storedKey = settings?.providers.find(provider => provider.id === draft?.id)?.apiKey
+  const storedProvider = settings?.providers.find(provider => provider.id === draft?.id)
+  const storedKey = storedProvider?.credentialId ? undefined : storedProvider?.apiKey
   return (
     <>
       <section className="page-heading">
@@ -360,24 +366,26 @@ export default function CommunityModelsPanel({ onConfigured }: { onConfigured: (
                       disabled={busy}
                       description={t(baseUrlCopy[draft.apiFormat].description)}
                     />
-                    <CommunityField
-                      label={t('API key')}
-                      type="password"
-                      autoComplete="new-password"
-                      value={draft.apiKey}
-                      onChange={apiKey => update({ apiKey })}
-                      required={!storedKey?.configured}
-                      disabled={busy}
-                      description={
-                        !draft.id
-                          ? undefined
-                          : !storedKey?.configured
-                            ? t('No key configured.')
-                            : storedKey.last4
-                              ? t('Key configured (ending in {suffix}). Leave blank to keep it.', { suffix: storedKey.last4 })
-                              : t('Key configured. Leave blank to keep it.')
-                      }
-                    />
+                    <CommunityCredentialPicker selection={draft.credential} onChange={credential => update({ credential, apiKey: '' })} disabled={busy}>
+                      <CommunityField
+                        label={t('API key')}
+                        type="password"
+                        autoComplete="new-password"
+                        value={draft.apiKey}
+                        onChange={apiKey => update({ apiKey })}
+                        required={!storedKey?.configured}
+                        disabled={busy}
+                        description={
+                          !draft.id
+                            ? undefined
+                            : !storedKey?.configured
+                              ? t('No key configured.')
+                              : storedKey.last4
+                                ? t('Key configured (ending in {suffix}). Leave blank to keep it.', { suffix: storedKey.last4 })
+                                : t('Key configured. Leave blank to keep it.')
+                        }
+                      />
+                    </CommunityCredentialPicker>
                   </CommunityGrantSection>
                   <CommunityGrantSection
                     title={t('Models')}

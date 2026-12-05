@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { sameCredential } from './community-suite-credentials'
+import type { SuiteCredentials } from '../../src/domain/suite-catalog'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@heroui/react/button'
 import { Chip } from '@heroui/react/chip'
-import type { CommunityInstalledServices } from '../../src/domain/admin-contract'
+import type { CommunityExecutionView, CommunityInstalledServices } from '../../src/domain/admin-contract'
 import type { InstalledServiceChange, InstalledServiceOwner } from '../../src/domain/installed-services'
 import { changeCommunityInstalledServices, communityInstalledServices } from './community-installed-services-api'
 import { CommunityApiRequestError } from './community-api'
 import CommunityDialog from './CommunityDialog'
-import CommunityField from './CommunityField'
+import CommunityServiceField from './CommunityServiceField'
 import { usePlatformLanguage } from './CommunityLanguage'
 import CommunityMessage from './CommunityMessage'
 import CommunityPluginUpstreams from './CommunityPluginUpstreams'
@@ -20,11 +22,18 @@ export default function CommunityInstalledServiceSettings({
   name,
   onDraft,
   onChanged,
-}: InstalledServiceOwner & { onDraft: (key: string, dirty: boolean, busy: boolean) => void; onChanged?: () => void }) {
+  detached = false,
+  serviceRevisionChange,
+}: InstalledServiceOwner & {
+  onDraft: (key: string, dirty: boolean, busy: boolean) => void
+  onChanged?: () => void
+  detached?: boolean
+  serviceRevisionChange?: CommunityExecutionView['serviceRevisionChange']
+}) {
   const { t, locale, errorText } = usePlatformLanguage()
   const [view, setView] = useState<CommunityInstalledServices>()
   const [chosenBackends, setChosenBackends] = useState<Record<string, string>>({})
-  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({})
+  const [drafts, setDrafts] = useState<Record<string, SuiteCredentials>>({})
   const [loading, setLoading] = useState(true)
   const [loadingError, setLoadingError] = useState<unknown>()
   const [error, setError] = useState<unknown>()
@@ -66,6 +75,13 @@ export default function CommunityInstalledServiceSettings({
       })
     return () => controller.abort()
   }, [kind, name, reload])
+
+  useLayoutEffect(() => {
+    if (!serviceRevisionChange || !view || view.revision !== serviceRevisionChange.previous || view.revision === serviceRevisionChange.revision) return
+    const next = { ...view, revision: serviceRevisionChange.revision }
+    loadedRevision.current = JSON.stringify([next.identity, next.revision])
+    setView(next)
+  }, [view, serviceRevisionChange])
 
   async function change(input: InstalledServiceChange) {
     if (!view || loading || writing.current) return
@@ -114,10 +130,11 @@ export default function CommunityInstalledServiceSettings({
       <div className="page-stack">
         {missing.length ? <p>{t('Fields to configure: {fields}', { fields: missing.map(field => field.label?.[locale] ?? field.name).join(' · ') })}</p> : null}
         {backend.fields.map(field => {
-          const original = field.value ?? ''
+          const original = field.credentialId ? { credentialId: field.credentialId } : (field.value ?? '')
           return (
             <div className="page-stack" key={field.name}>
-              <CommunityField
+              <CommunityServiceField
+                multiline={kind === 'execution'}
                 label={field.label?.[locale] ?? field.name}
                 type={field.type === 'secret' ? 'password' : field.type}
                 autoComplete={field.type === 'secret' ? 'new-password' : 'off'}
@@ -144,7 +161,7 @@ export default function CommunityInstalledServiceSettings({
                   setSaved(false)
                   setDrafts(current => {
                     const next = { ...current[key], [field.name]: value }
-                    if (value === original) delete next[field.name]
+                    if (sameCredential(value, original)) delete next[field.name]
                     return { ...current, [key]: next }
                   })
                 }}
@@ -188,7 +205,7 @@ export default function CommunityInstalledServiceSettings({
           <Button
             size="sm"
             variant="tertiary"
-            isDisabled={busy || loading || edited || (!backend.complete && !backend.enabled)}
+            isDisabled={busy || detached || loading || edited || (!backend.complete && !backend.enabled)}
             onPress={() => void change({ slot, backend: backend.id, action: backend.enabled ? 'disable' : 'enable' })}
           >
             {t(backend.enabled ? 'Disable' : 'Enable')}

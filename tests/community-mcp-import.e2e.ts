@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { readBootstrapCredential } from '../src/adapters/bootstrap-credential.js'
 import { removeCommunityFixture } from './fixtures/owned-cleanup.js'
-import { createCommunityApplication } from './support/community-application.js'
+import { createCommunityApplication, openTestDatabase } from './support/community-application.js'
 import { selectBuiltinDatabase } from './support/community-bootstrap-browser.js'
 
 it('previews MCP JSON, protects credentials and confirms each service without overwriting existing names', async () => {
@@ -23,12 +23,15 @@ it('previews MCP JSON, protects credentials and confirms each service without ov
       defaultModel: { provider: 'deepseek-official', model: 'fixture', upstream: { baseUrl: 'https://example.test' } },
     },
   })
+  const received: string[] = []
+  let toolDescription = 'Import fixture'
   const upstream = createServer(async (req, res) => {
     if (req.method !== 'POST') {
       res.writeHead(204)
       res.end()
       return
     }
+    received.push(String(req.headers['x-api-key']))
     let data = ''
     for await (const chunk of req) data += chunk
     const message = JSON.parse(data)
@@ -40,7 +43,7 @@ it('previews MCP JSON, protects credentials and confirms each service without ov
     const result =
       message.method === 'initialize'
         ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
-        : { tools: [{ name: 'read', inputSchema: { type: 'object' } }] }
+        : { tools: [{ name: 'read', description: toolDescription, inputSchema: { type: 'object' } }] }
     res.setHeader('content-type', 'application/json')
     res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }))
   })
@@ -90,6 +93,23 @@ it('previews MCP JSON, protects credentials and confirms each service without ov
     expect(await page.getByLabel('Platform credential', { exact: true }).inputValue()).toBe('fictional-first')
     expect(await page.getByLabel('Platform credential imported1', { exact: true }).inputValue()).toBe('fictional-second')
     expect(await page.getByLabel('Header value', { exact: true }).first().inputValue()).toBe('Bearer {credential}')
+    const key = await (
+      await page.request.post(origin + '/admin/api/credentials', {
+        headers: { origin },
+        data: { name: 'Imported fixture', secret: 'imported-platform-key' },
+      })
+    ).json()
+    await page
+      .getByRole('button', { name: /Credential source/u })
+      .nth(1)
+      .click()
+    await page.getByRole('option', { name: 'Use platform credential', exact: true }).click()
+    await page
+      .getByRole('button', { name: /Platform credential/u })
+      .and(page.locator('[aria-haspopup="listbox"]'))
+      .last()
+      .click()
+    await page.getByRole('option').filter({ hasText: key.name }).click()
     await page.getByRole('tab', { name: 'MCP tools', exact: true }).click()
     await page.getByRole('button', { name: 'Test connection', exact: true }).click()
     await page.getByText('MCP connection passed.', { exact: true }).waitFor()
@@ -98,6 +118,32 @@ it('previews MCP JSON, protects credentials and confirms each service without ov
     expect((await services()).map((row: { name: string }) => row.name)).toEqual(['p-docs'])
     expect((await services())[0]).toMatchObject({ display: { name: '导入文档', description: '逐项确认说明' } })
     expect(JSON.stringify(await services())).not.toContain('fictional-')
+    expect((await services())[0].credentials.imported1.credentialId).toBe(key.id)
+    expect(received).toContain('imported-platform-key')
+    const db = await openTestDatabase(root)
+    try {
+      const fields = async () =>
+        (await db.query<{ field: string }>("SELECT field FROM dsh_phalanx.mcp_secrets WHERE service='p-docs' ORDER BY field")).map(row => row.field)
+      const before = await fields()
+      expect(before).toContain('credential')
+      expect(before).not.toContain('credentials/imported1')
+      const rotated = await page.request.post(origin + '/admin/api/credentials/' + key.id, {
+        headers: { origin },
+        data: { action: 'rotate', revision: key.revision, secret: 'rotated-import-key' },
+      })
+      expect(rotated.ok()).toBe(true)
+      expect(await fields()).toEqual([...before, 'rotationMasks/0'].sort())
+      const stored =
+        JSON.stringify(await db.query("SELECT configuration,protected_fields FROM dsh_phalanx.mcp_services WHERE name='p-docs'")) +
+        JSON.stringify(await db.query("SELECT value FROM dsh_phalanx.mcp_secrets WHERE service='p-docs'"))
+      for (const secret of ['imported-platform-key', 'rotated-import-key']) expect(stored).not.toContain(secret)
+    } finally {
+      await db.close()
+    }
+    toolDescription = 'imported-platform-key then rotated-import-key'
+    expect((await page.request.post(origin + '/admin/api/mcp/test', { headers: { origin }, data: { name: 'p-docs' } })).ok()).toBe(true)
+    expect(received.at(-1)).toBe('rotated-import-key')
+    expect((await services())[0].tools[0].description).toBe('[redacted] then [redacted]')
     expect(await page.getByLabel('MCP command', { exact: true }).inputValue()).toBe('uv')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByText('Review service 3 of 3', { exact: true }).waitFor()
@@ -134,6 +180,88 @@ it('previews MCP JSON, protects credentials and confirms each service without ov
     const evidence = process.env.DSH_PHALANX_E2E_EVIDENCE_DIR
     if (evidence) await page.screenshot({ path: join(evidence, 'mcp-import-complete.png'), fullPage: true })
     expect(await services()).toHaveLength(5)
+    const access = { headers: { origin } }
+    const replacement = await (
+      await page.request.post(origin + '/admin/api/credentials', { ...access, data: { name: 'Repair MCP', secret: 'repair-platform-key' } })
+    ).json()
+    const openDocsAccess = async () => {
+      await page.reload()
+      await page
+        .locator('.mcp-service-card')
+        .filter({ has: page.getByText('p-docs', { exact: true }) })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click()
+      await page.getByRole('tab', { name: 'Access settings', exact: true }).click()
+    }
+    const saveEditor = async () => {
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(() => page.getByRole('dialog').count()).toBe(0)
+    }
+    await openDocsAccess()
+    await page
+      .getByRole('button', { name: /Credential source/u })
+      .nth(1)
+      .click()
+    await page.getByRole('option', { name: 'No credential', exact: true }).click()
+    await page.getByRole('button', { name: 'Keep saved credential', exact: true }).click()
+    await saveEditor()
+    expect((await (await page.request.get(origin + '/admin/api/credentials/' + key.id)).json()).referenceCount).toBe(1)
+    const repairDb = await openTestDatabase(root)
+    try {
+      await repairDb.query('UPDATE dsh_phalanx.platform_credentials SET secret=(SELECT secret FROM dsh_phalanx.platform_credentials WHERE id=$2) WHERE id=$1', [
+        key.id,
+        replacement.id,
+      ])
+      expect((await page.request.get(origin + '/admin/api/mcp')).status()).toBe(200)
+      const test = (name: string) => page.request.post(origin + '/admin/api/mcp/test', { ...access, data: { name } })
+      expect((await test('p-docs')).ok()).toBe(false)
+      expect((await test('p-tested')).ok()).toBe(true)
+      const change = (service: object) =>
+        page.request.post(origin + '/admin/api/mcp', {
+          ...access,
+          data: { action: 'save', service: { name: 'p-docs', url: mcpUrl, description: '', ...service } },
+        })
+      expect((await change({ removeCredentials: ['imported1'] })).ok()).toBe(true)
+      expect((await services())[0]?.name).toBeTruthy()
+      const repaired = (await services()).find((row: { name: string }) => row.name === 'p-docs')
+      expect(repaired.credentialNames).toContain('imported1')
+      await openDocsAccess()
+      await page
+        .getByRole('button', { name: /Credential source/u })
+        .nth(1)
+        .click()
+      await page.getByRole('option', { name: 'Use platform credential', exact: true }).click()
+      await page
+        .getByRole('button', { name: /Platform credential/u })
+        .and(page.locator('[aria-haspopup="listbox"]'))
+        .last()
+        .click()
+      await page.getByRole('option').filter({ hasText: replacement.name }).click()
+      await saveEditor()
+      expect((await test('p-docs')).ok()).toBe(true)
+      expect(received.at(-1)).toBe('repair-platform-key')
+      const shortKey = await (await page.request.post(origin + '/admin/api/credentials', { ...access, data: { name: 'Short fixture', secret: 'q9Zx' } })).json()
+      expect((await change({ credentialId: shortKey.id, url: mcpUrl + '?sample=q9Zx', headers: [{ name: 'X-Fixed', value: 'literal-q9Zx' }] })).ok()).toBe(true)
+      const shortView = async () => (await services()).find((row: { name: string }) => row.name === 'p-docs')
+      expect(JSON.stringify(await shortView())).not.toContain('q9Zx')
+      for (const switchSlot of [{ credentialId: replacement.id }, { clearCredential: true }]) {
+        expect((await change({ ...switchSlot, url: '', headers: [{ name: 'X-Fixed', value: '' }] })).ok()).toBe(true)
+        expect(JSON.stringify(await shortView())).not.toContain('q9Zx')
+        expect((await change({ credentialId: shortKey.id, url: '', headers: [{ name: 'X-Fixed', value: '' }] })).ok()).toBe(true)
+      }
+
+      expect(
+        (
+          await page.request.post(origin + '/admin/api/credentials/' + shortKey.id, {
+            ...access,
+            data: { action: 'rotate', revision: shortKey.revision, secret: 'other-value' },
+          })
+        ).ok(),
+      ).toBe(true)
+      expect(JSON.stringify(await shortView())).not.toContain('q9Zx')
+    } finally {
+      await repairDb.close()
+    }
     const rejected = await page.request.post(origin + '/admin/api/mcp', {
       data: {
         action: 'save',

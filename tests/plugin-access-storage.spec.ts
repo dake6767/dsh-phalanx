@@ -194,6 +194,7 @@ it('persists isolated catalog backend settings using protected plugin fields and
               fields: [
                 { name: 'url', type: 'url', required: true },
                 { name: 'key', type: 'secret', required: true },
+                { name: 'extra', type: 'secret', required: false },
                 { name: 'model', type: 'text', required: true },
               ],
             },
@@ -219,6 +220,55 @@ it('persists isolated catalog backend settings using protected plugin fields and
     const encrypted = JSON.stringify(await database.query("SELECT value FROM dsh_phalanx.plugin_access_secrets WHERE package_name='plugin'"))
     expect(metadata).toContain('https://example.test/v1')
     expect(metadata + encrypted).not.toContain('fictional-plugin-secret')
+    const { PostgresPlatformCredentials } = await import('../src/adapters/postgres-platform-credentials.js')
+    const { configureServiceBackend } = await import('../src/domain/installed-services.js')
+    const credentials = new PostgresPlatformCredentials(database)
+    const key = await credentials.create({ name: 'Native key', notes: '', secret: 'native-reference' })
+    const extra = await credentials.create({ name: 'Native optional field', notes: '', secret: 'optional value with spaces' })
+    const { platformCredentialRules } = await import('../src/domain/platform-credential.js')
+    const blank = await credentials.create({ name: 'Blank input', notes: '', secret: ' ' })
+    const badExtra = configureServiceBackend(configuration, { action: 'save', slot: 'chat', backend: 'openai', values: { extra: { credentialId: blank.id } } })
+    await expect(store.saveInstalledServices('plugin', 'suite:example', badExtra, revision!)).rejects.toMatchObject({
+      params: { requirements: 'Native plugin service fields require a nonblank credential.', requirementsZh: '原生插件服务字段要求凭据包含非空白字符。' },
+    })
+    const bound = configureServiceBackend(configuration, {
+      action: 'save',
+      slot: 'chat',
+      backend: 'openai',
+      values: { key: { credentialId: key.id }, extra: { credentialId: extra.id } },
+    })
+    const boundRevision = await store.saveInstalledServices('plugin', 'suite:example', bound, revision!)
+    expect((await credentials.get(key.id)).references).toMatchObject([{ ownerKind: 'plugin-service', ownerKey: 'plugin' }])
+    expect(await database.query("SELECT field FROM dsh_phalanx.plugin_access_secrets WHERE scope='services'")).toEqual([])
+    await credentials.change(key.id, { action: 'rotate', revision: 1, secret: 'native-rotated' }, () => {})
+    await expect(
+      credentials.change(extra.id, { action: 'rotate', revision: 1, secret: ' ' }, row => platformCredentialRules.check(' ', row.references)),
+    ).rejects.toMatchObject({ params: { requirements: 'Native plugin service fields require a nonblank credential.' } })
+    const live = (await reopened.installedServices('plugin'))!.configuration
+    expect(live.settings[0]?.values).toMatchObject({ key: 'native-rotated', extra: 'optional value with spaces' })
+    await store.saveInstalledServices(
+      'plugin',
+      'suite:example',
+      configureServiceBackend(live, { action: 'clear', slot: 'chat', backend: 'openai', field: 'key', confirmed: true }),
+      boundRevision!,
+    )
+    expect((await credentials.get(key.id)).referenceCount).toBe(0)
+    await database.query('UPDATE dsh_phalanx.platform_credentials SET secret=(SELECT secret FROM dsh_phalanx.platform_credentials WHERE id=$2) WHERE id=$1', [
+      extra.id,
+      key.id,
+    ])
+    await expect(reopened.installedServices('plugin')).rejects.toThrow()
+    const edit = (await reopened.installedServices('plugin', 'configuration'))!
+    expect(edit.configuration.settings[0]?.values.extra).toBe('')
+    expect(Object.values(edit.configuration.credentialIds ?? {})).toContain(extra.id)
+    await store.saveInstalledServices(
+      'plugin',
+      'suite:example',
+      configureServiceBackend(edit.configuration, { action: 'clear', slot: 'chat', backend: 'openai', field: 'extra', confirmed: true }),
+      edit.revision,
+    )
+    expect((await credentials.get(extra.id)).referenceCount).toBe(0)
+    expect((await reopened.installedServices('plugin'))?.configuration.settings[0]?.values).not.toHaveProperty('extra')
   } finally {
     await database.close()
     await removeCommunityFixture(root)

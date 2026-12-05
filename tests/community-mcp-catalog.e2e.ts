@@ -173,7 +173,21 @@ it('imports optional credentials and applies their edits and catalog updates to 
     await openCatalog()
     await openEntry('Optional Docs')
     await page.getByLabel('MCP service name', { exact: true }).fill('p-optional-keyed')
-    await page.getByLabel('Docs key', { exact: true }).fill('fictional-import-key')
+    const key = await (
+      await page.request.post(origin + '/admin/api/credentials', {
+        headers: { origin },
+        data: { name: 'Catalog fixture', secret: 'fictional-import-key' },
+      })
+    ).json()
+    const detail = async () => (await page.request.get(origin + '/admin/api/credentials/' + key.id)).json()
+    await page.getByRole('button', { name: /Credential source/u }).click()
+    await page.getByRole('option', { name: 'Use platform credential', exact: true }).click()
+    await page
+      .getByRole('button', { name: /Platform credential/u })
+      .and(page.locator('[aria-haspopup="listbox"]'))
+      .last()
+      .click()
+    await page.getByRole('option').filter({ hasText: key.name }).click()
     await importButton().click()
     await ready('p-optional-keyed')
     expect(observed.at(-1)).toEqual({ path: '/docs/1.0.0', authorization: 'Bearer fictional-import-key', key: null })
@@ -228,12 +242,34 @@ it('imports optional credentials and applies their edits and catalog updates to 
     await saveUpdate('1.1.0')
     expect(await ping()).toMatchObject({ result: { echo: 'anonymous' } })
     expect(observed.at(-1)).toEqual({ path: '/docs/1.1.0', key: null })
+    await preview('1.1.0', 'p-optional-keyed')
+    let releaseCandidate!: () => void
+    probeStarted = false
+    holdProbe = new Promise<void>(resolve => {
+      releaseCandidate = resolve
+    })
+    try {
+      await page.getByRole('button', { name: 'Validate and update', exact: true }).click()
+      await expect.poll(() => probeStarted).toBe(true)
+      const pending = await detail()
+      expect(pending.references.map((ref: { slotKey: string }) => ref.slotKey).sort()).toEqual(['current/candidate/credential', 'current/credential'])
+      const blocked = await page.request.post(origin + '/admin/api/credentials/' + key.id, {
+        headers: { origin },
+        data: { action: 'delete', revision: pending.revision },
+      })
+      expect(blocked.status()).toBe(409)
+    } finally {
+      holdProbe = undefined
+      releaseCandidate()
+    }
+    await expect.poll(async () => (await detail()).referenceCount).toBe(1)
+    expect(observed.at(-1)?.authorization).toBe('Bearer fictional-import-key')
     const saveKey = async (value: string) => {
       await edit(name)
       if (value) await platformKey().fill(value)
       else await page.getByRole('button', { name: 'Clear saved credential', exact: true }).click()
       await page.getByRole('button', { name: 'Save', exact: true }).click()
-      await platformKey().waitFor({ state: 'hidden' })
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
     }
     for (const key of ['fictional-later-key', 'fictional-rotated-key']) {
       await saveKey(key)
@@ -260,6 +296,7 @@ it('imports optional credentials and applies their edits and catalog updates to 
     await platformKey().fill('fictional-update-key')
     await saveUpdate('2.0.0', 'p-optional-keyed', false)
     expect(observed.at(-1)).toEqual({ path: '/docs/2.0.0', key: 'fictional-update-key' })
+    expect((await detail()).referenceCount).toBe(0)
     await publish('p-optional-keyed')
     await enable('p-optional-keyed')
     expect(await ping('p-optional-keyed')).toMatchObject({ result: { echo: '[redacted]' } })
@@ -269,6 +306,7 @@ it('imports optional credentials and applies their edits and catalog updates to 
     await page.getByRole('button', { name: 'Clear saved credential', exact: true }).click()
     await page.getByRole('tab', { name: 'MCP tools', exact: true }).click()
     let releaseProbe!: () => void
+    probeStarted = false
     holdProbe = new Promise<void>(resolve => {
       releaseProbe = resolve
     })
